@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { fetchOrdersWithFilters } from "../../store/order";
+import { formatDateDDMMYYYY, formatDateInputIST } from "@/lib/dateUtils";
 import { DateRangePicker } from "react-date-range";
 import "react-date-range/dist/styles.css";
 import "react-date-range/dist/theme/default.css";
@@ -30,16 +31,9 @@ const AdminCollection = () => {
   useEffect(() => {
     const { startDate, endDate } = dateRange[0];
 
-    const normalizedStartDate = new Date(startDate);
-    normalizedStartDate.setHours(0, 0, 0, 0);
-
-    const normalizedEndDate = new Date(endDate);
-    normalizedEndDate.setDate(normalizedEndDate.getDate() + 1);
-    normalizedEndDate.setHours(0, 0, 0, 0);
-    
     const filters = {
-      startDate: normalizedStartDate.toISOString(),
-      endDate: normalizedEndDate.toISOString(),
+      startDate: formatDateInputIST(startDate),
+      endDate: formatDateInputIST(endDate),
       skip: 0,
       limit: 100000, 
     };
@@ -101,7 +95,9 @@ const AdminCollection = () => {
               </span>
             </div>
             <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight mt-2">Financial Collections</h1>
-            <p className="text-xs text-slate-500 mt-1">Audit cash vs online settlements by date range</p>
+            <p className="text-xs text-slate-500 mt-1">
+              Audit cash vs online settlements ({formatDateDDMMYYYY(dateRange[0].startDate)} – {formatDateDDMMYYYY(dateRange[0].endDate)} IST)
+            </p>
           </div>
           <button
             onClick={() => setShowDatePicker(!showDatePicker)}
@@ -117,6 +113,7 @@ const AdminCollection = () => {
           <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xl p-6 flex flex-col items-center justify-center animate-in fade-in">
             <DateRangePicker
               ranges={dateRange}
+              dateDisplayFormat="dd/MM/yyyy"
               onChange={(item) => {
                 setDateRange([item.selection]);
                 if (item.selection.startDate && item.selection.endDate && item.selection.startDate.getTime() !== item.selection.endDate.getTime()) {

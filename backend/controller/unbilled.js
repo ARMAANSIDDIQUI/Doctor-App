@@ -1,5 +1,6 @@
 const Unbilled = require('../Model/Unbilled');
 const DoctorDB = require('../Model/Doctor');
+const { getISTDateParts } = require('../utils/istDate');
 
 const createUnbilled = async (req, res) => {
   try {
@@ -20,13 +21,10 @@ const createUnbilled = async (req, res) => {
       placedBy,
     } = req.body;
 
-    // Generate a unique serial number using timestamp and random number
-    const timestamp = new Date();
-    const day = String(timestamp.getDate()).padStart(2, '0');
-    const month = String(timestamp.getMonth() + 1).padStart(2, '0');
-    const year = timestamp.getFullYear();
+    // Generate a unique serial number using IST date and random number
+    const { ddMMyyyy } = getISTDateParts(new Date());
     const random = Math.floor(Math.random() * 1000).toString().padStart(3, '0');
-    const serialNo = `UB${day}${month}${year}${random}`;
+    const serialNo = `UB${ddMMyyyy}${random}`;
 
     // Check if referredBy is valid and contains a doctor's ID
     if (referredBy && referredBy !== '0' && referredBy.toLowerCase() !== 'none') {

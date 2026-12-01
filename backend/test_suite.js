@@ -359,6 +359,39 @@ async function runTests() {
     recordTest('Patients Report: Fetches doctor report by ObjectId and Date', res.status === 200 && res.data.patients?.length > 0, `Status: ${res.status}, Patients: ${res.data?.patients?.length}`);
 
     // ==========================================
+    // 5B. REFER COUNT MATRIX API TESTS
+    // ==========================================
+    console.log('\n--- Testing Refer Count Matrix API ---');
+
+    res = await client.get('/api/orders/refer-count-matrix');
+    recordTest('Refer Matrix: Missing token -> 401', res.status === 401, `Status: ${res.status}`);
+
+    res = await client.get('/api/orders/refer-count-matrix', {
+      headers: { Authorization: `Bearer ${operatorToken}` }
+    });
+    recordTest('Refer Matrix: Operator token -> 403', res.status === 403, `Status: ${res.status}`);
+
+    res = await client.get('/api/orders/refer-count-matrix?startDate=2026-02-31', {
+      headers: { Authorization: `Bearer ${adminToken}` }
+    });
+    recordTest('Refer Matrix: Invalid startDate -> 400', res.status === 400, `Status: ${res.status}`);
+
+    res = await client.get('/api/orders/refer-count-matrix?startDate=2026-12-10&endDate=2026-12-01', {
+      headers: { Authorization: `Bearer ${adminToken}` }
+    });
+    recordTest('Refer Matrix: startDate > endDate -> 400', res.status === 400, `Status: ${res.status}`);
+
+    res = await client.get(`/api/orders/refer-count-matrix?categories=${encodeURIComponent(updatedCatName)}`, {
+      headers: { Authorization: `Bearer ${adminToken}` }
+    });
+    const matrixDocRow = res.data.doctors?.find(d => String(d._id) === String(doctorId));
+    recordTest(
+      'Refer Matrix: Valid admin query returns counts per category',
+      res.status === 200 && res.data.success === true && matrixDocRow?.counts?.[updatedCatName] >= 1 && matrixDocRow?.totalRefers >= 1,
+      `Status: ${res.status}, Row: ${JSON.stringify(matrixDocRow)}`
+    );
+
+    // ==========================================
     // 6. UNBILLED ORDERS TESTS
     // ==========================================
     console.log('\n--- Testing Unbilled Orders ---');
@@ -407,9 +440,31 @@ async function runTests() {
     const noneDoc = await DoctorDB.findOne({ name: /^None$/i });
     recordTest('Doctor Delete: Order reassigned to None doctor', String(orderAfterDoctorDelete?.referredBy) === String(noneDoc?._id), `ReferredBy: ${orderAfterDoctorDelete?.referredBy}, NoneId: ${noneDoc?._id}`);
 
-    // Test Delete Order
+    // Test Delete Order & Serial No Reassignment
+    const secondSeqRes = await client.post('/api/placeOrder', {
+      ...orderData,
+      referredBy: 'none'
+    });
+    const secondSeqOrder = secondSeqRes.data.order;
+    const seqNumBefore = parseInt(String(secondSeqOrder?.serialNo || '').slice(8), 10);
+
     res = await client.delete(`/api/orders/${orderId}`);
     recordTest('Order Delete: Successfully deleted', res.status === 200, `Status: ${res.status}`);
+
+    const secondAfterDelete = await Order.findById(secondSeqOrder?._id);
+    const seqNumAfter = parseInt(String(secondAfterDelete?.serialNo || '').slice(8), 10);
+    recordTest(
+      'Order Delete: Shifts subsequent daily serial numbers downward',
+      !!secondAfterDelete && seqNumAfter === seqNumBefore - 1,
+      `Before: ${secondSeqOrder?.serialNo}, After: ${secondAfterDelete?.serialNo}`
+    );
+
+    if (secondSeqOrder?._id) {
+      await client.delete(`/api/orders/${secondSeqOrder._id}`);
+    }
+    if (orderNone?._id) {
+      await client.delete(`/api/orders/${orderNone._id}`);
+    }
 
     // Test Delete SubCategory
     res = await client.delete(`/api/subcategory/${subCatId}`);
@@ -426,7 +481,6 @@ async function runTests() {
     // Clean up test admin and test patient
     await Admin.findByIdAndDelete(adminDoc._id);
     await Patient.findByIdAndDelete(patientId);
-    if (orderNone?._id) await Order.findByIdAndDelete(orderNone._id);
 
   } catch (error) {
     console.error('CRITICAL UNHANDLED ERROR IN TEST SUITE:', error);

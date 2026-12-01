@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { DateRangePicker } from "react-date-range";
 import "react-date-range/dist/styles.css";
 import "react-date-range/dist/theme/default.css";
-import { format } from "date-fns";
+import { formatDateDDMMYYYY, formatDateInputIST } from "@/lib/dateUtils";
 import api from "@/common/axios";
 import { useModal } from "../context/ModalContext";
 import TableScrollContainer from "@/components/ui/TableScrollContainer";
@@ -64,8 +64,8 @@ const DoctorReport = () => {
       const reportResponse = await api.get(`/patientsReport`, {
         params: {
           doctorId: selectedDoctor,
-          startDate: startDate.toISOString(),
-          endDate: endDate.toISOString(),
+          startDate: formatDateInputIST(startDate),
+          endDate: formatDateInputIST(endDate),
         },
       });
       const reportData = reportResponse.data;
@@ -146,6 +146,7 @@ const DoctorReport = () => {
               <DateRangePicker
                 onChange={(item) => setDateRange([item.selection])}
                 ranges={dateRange}
+                dateDisplayFormat="dd/MM/yyyy"
                 rangeColors={["#4f46e5"]}
                 className="rounded-2xl border border-slate-100 dark:border-slate-700 overflow-hidden"
               />
@@ -201,7 +202,7 @@ const DoctorReport = () => {
                             </span>
                           </td>
                           <td className="py-3.5 px-4 text-slate-500 dark:text-slate-400 text-xs">
-                            {format(new Date(patient.createdAt), "yyyy-MM-dd")}
+                            {formatDateDDMMYYYY(patient.createdAt)}
                           </td>
                           <td className="py-3.5 px-4 whitespace-nowrap font-semibold text-slate-900 dark:text-white">₹{patient.fees}</td>
                           <td className="py-3.5 px-4 whitespace-nowrap">

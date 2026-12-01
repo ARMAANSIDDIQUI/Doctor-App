@@ -1,10 +1,16 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import api from "@/common/axios";
-import { format, startOfMonth, endOfMonth, subMonths } from "date-fns";
+import {
+  formatDateDDMMYYYY,
+  formatFileDateIST,
+  getISTTodayInput,
+  getISTMonthBounds,
+} from "@/lib/dateUtils";
 import { toast } from "react-toastify";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import ISTDateInput from "@/components/ui/ISTDateInput";
 import TableScrollContainer from "@/components/ui/TableScrollContainer";
 import {
   Download,
@@ -43,8 +49,15 @@ const ReferCount = () => {
   const [error, setError] = useState("");
 
   const hasInitializedCategoriesRef = useRef(false);
+  const isInvalidDateRange = Boolean(startDate && endDate && startDate > endDate);
 
   const fetchMatrixData = useCallback(async () => {
+    if (startDate && endDate && startDate > endDate) {
+      setError("From Date cannot be later than To Date.");
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     setError("");
     try {
@@ -65,7 +78,9 @@ const ReferCount = () => {
 
       setSelectedCategories((prevSelected) => {
         if (!hasInitializedCategoriesRef.current) {
-          hasInitializedCategoriesRef.current = true;
+          if (fetchedCategories.length > 0) {
+            hasInitializedCategoriesRef.current = true;
+          }
           return fetchedCategories;
         }
         const fetchedSet = new Set(fetchedCategories);
@@ -244,21 +259,21 @@ const ReferCount = () => {
   };
 
   const applyPreset = (preset) => {
-    const now = new Date();
     if (preset === "all") {
       setStartDate("");
       setEndDate("");
     } else if (preset === "today") {
-      const todayStr = format(now, "yyyy-MM-dd");
+      const todayStr = getISTTodayInput();
       setStartDate(todayStr);
       setEndDate(todayStr);
     } else if (preset === "thisMonth") {
-      setStartDate(format(startOfMonth(now), "yyyy-MM-dd"));
-      setEndDate(format(endOfMonth(now), "yyyy-MM-dd"));
+      const { start, end } = getISTMonthBounds(0);
+      setStartDate(start);
+      setEndDate(end);
     } else if (preset === "lastMonth") {
-      const lastMonth = subMonths(now, 1);
-      setStartDate(format(startOfMonth(lastMonth), "yyyy-MM-dd"));
-      setEndDate(format(endOfMonth(lastMonth), "yyyy-MM-dd"));
+      const { start, end } = getISTMonthBounds(-1);
+      setStartDate(start);
+      setEndDate(end);
     }
   };
 
@@ -312,13 +327,13 @@ const ReferCount = () => {
 
     let fileName;
     if (startDate && endDate) {
-      fileName = `Refer_Count_Matrix_${startDate}_to_${endDate}.csv`;
+      fileName = `Refer_Count_Matrix_${formatFileDateIST(startDate)}_to_${formatFileDateIST(endDate)}.csv`;
     } else if (startDate) {
-      fileName = `Refer_Count_Matrix_From_${startDate}.csv`;
+      fileName = `Refer_Count_Matrix_From_${formatFileDateIST(startDate)}.csv`;
     } else if (endDate) {
-      fileName = `Refer_Count_Matrix_Until_${endDate}.csv`;
+      fileName = `Refer_Count_Matrix_Until_${formatFileDateIST(endDate)}.csv`;
     } else {
-      fileName = `Refer_Count_Matrix_All_Time_${format(new Date(), "yyyy-MM-dd")}.csv`;
+      fileName = `Refer_Count_Matrix_All_Time_${formatFileDateIST()}.csv`;
     }
 
     const link = document.createElement("a");
@@ -347,12 +362,17 @@ const ReferCount = () => {
               Doctor Refer Count Matrix
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Referral counts by doctor across test categories (counts only) with category filter &amp; CSV export
+              Referral counts by doctor across test categories (counts only) ·{" "}
+              <span className="font-semibold text-indigo-600 dark:text-amber-400">
+                {startDate || endDate
+                  ? `${startDate ? formatDateDDMMYYYY(startDate) : "Start"} – ${endDate ? formatDateDDMMYYYY(endDate) : "Today"} (IST)`
+                  : "All Time (IST)"}
+              </span>
             </p>
           </div>
           <Button
             onClick={handleDownloadCSV}
-            disabled={loading || visibleCategories.length === 0 || filteredRows.length === 0}
+            disabled={loading || isInvalidDateRange || visibleCategories.length === 0 || filteredRows.length === 0}
             className="bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs px-5 py-2.5 shadow-md shadow-emerald-500/20 active:scale-95 flex items-center gap-2 disabled:opacity-50"
           >
             <Download className="h-4 w-4" />
@@ -510,13 +530,13 @@ const ReferCount = () => {
                 className="text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1"
               >
                 <Calendar className="h-3.5 w-3.5" />
-                From Date
+                From Date (DD/MM/YYYY)
               </Label>
-              <Input
+              <ISTDateInput
                 id="refer-from-date"
-                type="date"
                 value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
+                onChange={setStartDate}
+                invalid={isInvalidDateRange}
                 className="bg-slate-50 dark:bg-slate-900/60 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-xs rounded-xl"
               />
             </div>
@@ -527,13 +547,13 @@ const ReferCount = () => {
                 className="text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1"
               >
                 <Calendar className="h-3.5 w-3.5" />
-                To Date
+                To Date (DD/MM/YYYY)
               </Label>
-              <Input
+              <ISTDateInput
                 id="refer-to-date"
-                type="date"
                 value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
+                onChange={setEndDate}
+                invalid={isInvalidDateRange}
                 className="bg-slate-50 dark:bg-slate-900/60 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-xs rounded-xl"
               />
             </div>

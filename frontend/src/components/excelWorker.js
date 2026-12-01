@@ -278,6 +278,7 @@
 
 
 import api from "@/common/axios"; // Use your axios instance
+import { formatDateDDMMYYYY } from "@/lib/dateUtils";
 
 const PAGE_LIMIT = 10000;
 
@@ -301,7 +302,7 @@ function getDetailedRow(order, categories, currentSerialNo) {
 
     const row = [
         currentSerialNo,
-        new Date(order.createdAt).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' }),
+        formatDateDDMMYYYY(order.createdAt),
         csvSafe(order.name || "Unknown"),
         csvSafe(doctor.name || "Unknown"),
         csvSafe(doctor.phoneNo || "N/A"),

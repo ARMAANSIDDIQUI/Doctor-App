@@ -16,6 +16,7 @@ import { placeOrder } from '../../store/order';
 import { useNavigate } from "react-router-dom";
 import ModalEditForms from "../ModalEditForms";
 import api from '@/common/axios';
+import { formatDateDDMMYYYY } from "@/lib/dateUtils";
 import { useModal } from "../../context/ModalContext";
 import TableScrollContainer from "@/components/ui/TableScrollContainer";
 
@@ -300,7 +301,7 @@ const Unbilled = () => {
                         </td>
                         <td className="py-3.5 px-4 font-mono font-bold text-slate-900">{order.serialNo}</td>
                         <td className="py-3.5 px-4 font-semibold text-slate-800">{doctor ? doctor.name : "None"}</td>
-                        <td className="py-3.5 px-4 text-slate-500 text-xs">{new Date(order.createdAt).toLocaleDateString('en-GB')}</td>
+                        <td className="py-3.5 px-4 text-slate-500 text-xs">{formatDateDDMMYYYY(order.createdAt)}</td>
                         <td className="py-3.5 px-4 font-semibold text-slate-900">{order.name}</td>
                         <td className="py-3.5 px-4">
                           <span className="bg-indigo-50 text-indigo-700 font-semibold text-xs px-2.5 py-1 rounded-full border border-indigo-200/60">

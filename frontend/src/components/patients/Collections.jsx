@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { fetchOrdersWithFilters } from "../../store/order"; 
-import { format } from "date-fns";
+import { getISTTodayInput, getISTTodayDisplay } from "@/lib/dateUtils";
 import { Banknote, CreditCard, Wallet, Calendar, ArrowUpRight } from 'lucide-react';
 
 const Collections = () => {
@@ -15,13 +15,11 @@ const Collections = () => {
   const { paginatedOrders, loading: ordersLoading } = useSelector((state) => state.order);
 
   useEffect(() => {
-    const now = new Date();
-    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
-    const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0); 
+    const todayIST = getISTTodayInput();
 
     const filters = {
-      startDate: startOfDay.toISOString(),
-      endDate: endOfToday.toISOString(), 
+      startDate: todayIST,
+      endDate: todayIST,
       download: true, 
       skip: 0,
       limit: 100000, 
@@ -84,7 +82,7 @@ const Collections = () => {
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1 rounded-full border border-emerald-200/60 dark:border-emerald-800/60 flex items-center gap-1.5">
                 <Calendar className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                {format(new Date(), 'dd MMMM yyyy')}
+                {getISTTodayDisplay()} (IST)
               </span>
             </div>
             <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight mt-2">

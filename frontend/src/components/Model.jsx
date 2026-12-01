@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { format } from "date-fns";
+import { formatDateDDMMYYYY } from "@/lib/dateUtils";
 import { fetchDoctorById } from "../store/doctor";
 import { useDispatch, useSelector } from 'react-redux';
 
@@ -34,7 +34,7 @@ const Modal = ({ isOpen, onClose, selectedOrder }) => {
             <p><strong className="font-medium">Patient Name:</strong> {selectedOrder.name}</p>
             <p><strong className="font-medium">Patient Phone No:</strong> {selectedOrder.phoneNo}</p>
             <p><strong className="font-medium">Patient Age:</strong> {selectedOrder.age}</p>
-            <p><strong className="font-medium">Date:</strong> {format(new Date(selectedOrder.createdAt), "yyyy-MM-dd")}</p>
+            <p><strong className="font-medium">Date:</strong> {formatDateDDMMYYYY(selectedOrder.createdAt)}</p>
             <p><strong className="font-medium">Doctor:</strong> {doctorName}</p>
             <p><strong className="font-medium">Category:</strong> {selectedOrder.category}</p>
           </div>

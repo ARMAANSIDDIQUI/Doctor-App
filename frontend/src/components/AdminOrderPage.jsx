@@ -3,7 +3,13 @@ import { Button } from "@/components/ui/button";
 import ViewDetailsModal from "./Model";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { format, isValid, addDays } from "date-fns";
+import ISTDateInput from "@/components/ui/ISTDateInput";
+import {
+  formatDateDDMMYYYY,
+  formatDateInputIST,
+  adjustISTDateInput,
+  isoToLocalDate,
+} from "@/lib/dateUtils";
 import { fetchOrdersWithFilters, updateOrder } from "../store/order";
 import { useDispatch, useSelector } from "react-redux";
 import ModalEditForm from "./ModalEditForm";
@@ -80,21 +86,17 @@ const AdminOrdersPage = () => {
   }, [dispatch, currentPage, ordersPerPage, searchQuery, startDate, endDate]);
 
   const adjustDate = (dateString, direction) => {
-    const initialDate = dateString ? new Date(dateString + 'T00:00:00') : new Date();
-    if (!isValid(initialDate)) return dateString;
-    const amount = direction === 'increment' ? 1 : -1;
-    const newDate = addDays(initialDate, amount);
-    return format(newDate, 'yyyy-MM-dd');
+    return adjustISTDateInput(dateString, direction);
   };
 
   const handleShowDatePicker = () => {
-    const sDate = startDate ? new Date(startDate + 'T00:00:00') : null;
-    const eDate = endDate ? new Date(endDate + 'T00:00:00') : null;
+    const sDate = isoToLocalDate(startDate);
+    const eDate = isoToLocalDate(endDate);
 
     setDateRange([
       {
-        startDate: isValid(sDate) ? sDate : null,
-        endDate: isValid(eDate) ? eDate : null,
+        startDate: sDate,
+        endDate: eDate,
         key: "selection",
       },
     ]);
@@ -103,8 +105,8 @@ const AdminOrdersPage = () => {
 
   const applyDateFilter = () => {
     const { startDate: pickerStartDate, endDate: pickerEndDate } = dateRange[0];
-    if (pickerStartDate) setStartDate(format(pickerStartDate, 'yyyy-MM-dd'));
-    if (pickerEndDate) setEndDate(format(pickerEndDate, 'yyyy-MM-dd'));
+    if (pickerStartDate) setStartDate(formatDateInputIST(pickerStartDate));
+    if (pickerEndDate) setEndDate(formatDateInputIST(pickerEndDate));
     setShowDatePicker(false);
     setCurrentPage(1);
   };
@@ -314,20 +316,19 @@ const AdminOrdersPage = () => {
           {/* Date Pickers */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 relative bg-slate-50/60 p-4 rounded-2xl border border-slate-200/60">
             <div>
-              <Label htmlFor="from-date" className="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1 block">From Date</Label>
-              <div className="relative">
-                <Input
+              <Label htmlFor="from-date" className="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1 block">From Date (DD/MM/YYYY)</Label>
+              <div className="flex items-center gap-1.5">
+                <ISTDateInput
                   id="from-date"
-                  type="date"
                   value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="pr-8 text-xs"
+                  onChange={setStartDate}
+                  className="text-xs"
                 />
-                <div className="absolute inset-y-0 right-0 flex flex-col justify-center pr-1.5">
-                  <button onClick={() => setStartDate(d => adjustDate(d, 'increment'))} className="cursor-pointer h-1/2 hover:bg-slate-200 rounded">
+                <div className="flex flex-col shrink-0">
+                  <button type="button" onClick={() => setStartDate(d => adjustDate(d, 'increment'))} className="cursor-pointer p-0.5 hover:bg-slate-200 rounded">
                     <ChevronUp className="h-3.5 w-3.5 text-slate-600" />
                   </button>
-                  <button onClick={() => setStartDate(d => adjustDate(d, 'decrement'))} className="cursor-pointer h-1/2 hover:bg-slate-200 rounded">
+                  <button type="button" onClick={() => setStartDate(d => adjustDate(d, 'decrement'))} className="cursor-pointer p-0.5 hover:bg-slate-200 rounded">
                     <ChevronDown className="h-3.5 w-3.5 text-slate-600" />
                   </button>
                 </div>
@@ -335,20 +336,19 @@ const AdminOrdersPage = () => {
             </div>
 
             <div>
-              <Label htmlFor="to-date" className="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1 block">To Date</Label>
-              <div className="relative">
-                <Input
+              <Label htmlFor="to-date" className="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1 block">To Date (DD/MM/YYYY)</Label>
+              <div className="flex items-center gap-1.5">
+                <ISTDateInput
                   id="to-date"
-                  type="date"
                   value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
-                  className="pr-8 text-xs"
+                  onChange={setEndDate}
+                  className="text-xs"
                 />
-                <div className="absolute inset-y-0 right-0 flex flex-col justify-center pr-1.5">
-                  <button onClick={() => setEndDate(d => adjustDate(d, 'increment'))} className="cursor-pointer h-1/2 hover:bg-slate-200 rounded">
+                <div className="flex flex-col shrink-0">
+                  <button type="button" onClick={() => setEndDate(d => adjustDate(d, 'increment'))} className="cursor-pointer p-0.5 hover:bg-slate-200 rounded">
                     <ChevronUp className="h-3.5 w-3.5 text-slate-600" />
                   </button>
-                  <button onClick={() => setEndDate(d => adjustDate(d, 'decrement'))} className="cursor-pointer h-1/2 hover:bg-slate-200 rounded">
+                  <button type="button" onClick={() => setEndDate(d => adjustDate(d, 'decrement'))} className="cursor-pointer p-0.5 hover:bg-slate-200 rounded">
                     <ChevronDown className="h-3.5 w-3.5 text-slate-600" />
                   </button>
                 </div>
@@ -368,6 +368,7 @@ const AdminOrdersPage = () => {
                   onChange={(item) => setDateRange([item.selection])}
                   moveRangeOnFirstSelection={false}
                   ranges={dateRange}
+                  dateDisplayFormat="dd/MM/yyyy"
                   className="text-sm"
                 />
                 <div className="mt-3 flex gap-2 justify-end">
@@ -424,7 +425,7 @@ const AdminOrdersPage = () => {
                         <td className="py-3.5 px-4 font-mono font-bold text-slate-900">{order.serialNo}</td>
                         <td className="py-3.5 px-4 font-semibold text-indigo-700">{doctor ? doctor.name : "None"}</td>
                         <td className="py-3.5 px-4 text-slate-500 text-xs">
-                          {new Date(order.createdAt).toLocaleDateString('en-GB')}
+                          {formatDateDDMMYYYY(order.createdAt)}
                         </td>
                         <td className="py-3.5 px-4 font-semibold text-slate-900">{order.name}</td>
                         <td className="py-3.5 px-4">

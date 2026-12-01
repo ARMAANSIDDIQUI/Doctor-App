@@ -3,6 +3,11 @@ const Order = require('../Model/Order');
 const DoctorDB = require('../Model/Doctor');
 const Category = require('../Model/Category');
 const mongoose = require('mongoose');
+const {
+    getISTDateParts,
+    parseISTDateBoundary,
+    getISTMonthRange,
+} = require('../utils/istDate');
 
 const dateOperationQueues = new Map();
 
@@ -22,42 +27,7 @@ const withDateLock = (dateKey, taskFn) => {
     return current;
 };
 
-/**
- * Parses a YYYY-MM-DD or ISO date string into a local IST day boundary.
- */
-const parseDateBoundary = (dateStr, isEnd = false) => {
-    if (!dateStr) return null;
-    const trimmed = String(dateStr).trim();
-    const dateOnlyMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-
-    let parsed;
-    if (dateOnlyMatch) {
-        const year = parseInt(dateOnlyMatch[1], 10);
-        const month = parseInt(dateOnlyMatch[2], 10) - 1;
-        const day = parseInt(dateOnlyMatch[3], 10);
-        parsed = new Date(
-            year,
-            month,
-            day,
-            isEnd ? 23 : 0,
-            isEnd ? 59 : 0,
-            isEnd ? 59 : 0,
-            isEnd ? 999 : 0
-        );
-    } else {
-        parsed = new Date(trimmed);
-        if (!Number.isNaN(parsed.getTime())) {
-            parsed.setHours(
-                isEnd ? 23 : 0,
-                isEnd ? 59 : 0,
-                isEnd ? 59 : 0,
-                isEnd ? 999 : 0
-            );
-        }
-    }
-
-    return Number.isNaN(parsed.getTime()) ? null : parsed;
-};
+const parseDateBoundary = parseISTDateBoundary;
 
 /**
  * Reassigns sequential daily serial numbers (DDMMYYYY01, 02, ...) for all remaining
@@ -163,25 +133,8 @@ const PlaceOrder = async (req, res) => {
             console.warn(`Invalid non-ObjectId referredBy value received: ${referredByFromRequest}. Assigning to 'None'.`);
         }
 
-        // --- STEP 2 & STEP 4: GENERATE SERIAL NUMBER ATOMICALLY & SAVE ORDER ---
-        const today = new Date();
-        const day = String(today.getDate()).padStart(2, '0');
-        const month = String(today.getMonth() + 1).padStart(2, '0');
-        const yearStr = today.getFullYear();
-        const todayString = `${day}${month}${yearStr}`;
-
-        // --- STEP 3: UPDATE COMMISSION (Only if NOT the 'None' Doctor) ---
-        const commission = referralFee - discount;
-
-        if (commission > 0 && String(referredByDoctorId) !== String(noneDoctor._id)) {
-            const doctor = await DoctorDB.findById(referredByDoctorId);
-            if (doctor) {
-                doctor.totalCommission = (doctor.totalCommission || 0) + commission;
-                await doctor.save();
-            } else {
-                console.warn(`Doctor ID ${referredByDoctorId} not found. Commission skipped.`);
-            }
-        }
+        // --- STEP 2 & STEP 4: GENERATE SERIAL NUMBER ATOMICALLY (IST) & SAVE ORDER ---
+        const todayString = getISTDateParts(new Date()).ddMMyyyy;
 
         const savedOrder = await withDateLock(todayString, async () => {
             const counter = await Counter.findOneAndUpdate(
@@ -214,6 +167,19 @@ const PlaceOrder = async (req, res) => {
 
             return newOrder.save();
         });
+
+        // --- STEP 3: UPDATE COMMISSION (Only after order save succeeds & NOT 'None' Doctor) ---
+        const commission = referralFee - discount;
+
+        if (commission > 0 && String(referredByDoctorId) !== String(noneDoctor._id)) {
+            const doctor = await DoctorDB.findById(referredByDoctorId);
+            if (doctor) {
+                doctor.totalCommission = (doctor.totalCommission || 0) + commission;
+                await doctor.save();
+            } else {
+                console.warn(`Doctor ID ${referredByDoctorId} not found. Commission skipped.`);
+            }
+        }
 
         res.status(201).json({
             message: 'Order placed successfully',
@@ -324,6 +290,11 @@ const EditOrder = async (req, res) => {
 const DeleteOrder = async (req, res) => {
     try {
         const { orderId } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(orderId)) {
+            return res.status(400).json({
+                message: 'Invalid order ID format',
+            });
+        }
 
         const orderToDelete = await Order.findById(orderId);
         if (!orderToDelete) {
@@ -418,9 +389,7 @@ const fetchPaginatedOrders = async (req, res) => {
 
 const fetchAllOrdersFromDB = async () => {
     try {
-        const now = new Date();
-        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0);
-        const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+        const { start: startOfMonth, end: endOfMonth } = getISTMonthRange();
 
         const orders = await Order.find({
             createdAt: { $gte: startOfMonth, $lte: endOfMonth },
@@ -443,10 +412,20 @@ const fetchFilteredOrders = async (req, res) => {
             });
         }
 
-        const start = new Date(startDate);
-        start.setHours(0, 0, 0, 0);
-        const end = new Date(endDate);
-        end.setHours(23, 59, 59, 999);
+        const start = parseISTDateBoundary(startDate, false);
+        const end = parseISTDateBoundary(endDate, true);
+
+        if (!start || !end) {
+            return res.status(400).json({
+                message: 'Invalid startDate or endDate format.',
+            });
+        }
+
+        if (start > end) {
+            return res.status(400).json({
+                message: 'startDate cannot be after endDate.',
+            });
+        }
 
         const orders = await Order.find({
             createdAt: {
@@ -530,20 +509,31 @@ const getOrdersWithFilters = async (req, res) => {
             conditions.push({ $or: orConditions });
         }
 
-        // 3. Date range conditions
-        if (startDate && endDate) {
-            const startOfDay = new Date(startDate);
-            startOfDay.setHours(0, 0, 0, 0);
+        // 3. Date range conditions (strictly IST)
+        if (startDate || endDate) {
+            const createdAtFilter = {};
+            let startOfDay = null;
+            let endOfDay = null;
 
-            const endOfDay = new Date(endDate);
-            endOfDay.setHours(23, 59, 59, 999);
+            if (startDate) {
+                startOfDay = parseISTDateBoundary(startDate, false);
+                if (!startOfDay) {
+                    return res.status(400).json({ message: 'Invalid startDate parameter.' });
+                }
+                createdAtFilter.$gte = startOfDay;
+            }
+            if (endDate) {
+                endOfDay = parseISTDateBoundary(endDate, true);
+                if (!endOfDay) {
+                    return res.status(400).json({ message: 'Invalid endDate parameter.' });
+                }
+                createdAtFilter.$lte = endOfDay;
+            }
+            if (startOfDay && endOfDay && startOfDay > endOfDay) {
+                return res.status(400).json({ message: 'startDate cannot be after endDate.' });
+            }
 
-            conditions.push({
-                createdAt: {
-                    $gte: startOfDay,
-                    $lte: endOfDay,
-                },
-            });
+            conditions.push({ createdAt: createdAtFilter });
         }
 
         const finalQuery = conditions.length > 0 ? { $and: conditions } : {};
@@ -582,29 +572,38 @@ const getReferCountMatrix = async (req, res) => {
             });
         }
 
-        const { startDate, endDate } = req.query;
+        const { startDate, endDate, categories: categoriesParam } = req.query;
         const matchStage = {};
+        let parsedStart = null;
+        let parsedEnd = null;
 
         if (startDate) {
-            const start = parseDateBoundary(startDate, false);
-            if (!start) {
+            parsedStart = parseDateBoundary(startDate, false);
+            if (!parsedStart) {
                 return res.status(400).json({
                     success: false,
                     message: 'Invalid startDate parameter.',
                 });
             }
-            matchStage.createdAt = { ...(matchStage.createdAt || {}), $gte: start };
+            matchStage.createdAt = { ...(matchStage.createdAt || {}), $gte: parsedStart };
         }
 
         if (endDate) {
-            const end = parseDateBoundary(endDate, true);
-            if (!end) {
+            parsedEnd = parseDateBoundary(endDate, true);
+            if (!parsedEnd) {
                 return res.status(400).json({
                     success: false,
                     message: 'Invalid endDate parameter.',
                 });
             }
-            matchStage.createdAt = { ...(matchStage.createdAt || {}), $lte: end };
+            matchStage.createdAt = { ...(matchStage.createdAt || {}), $lte: parsedEnd };
+        }
+
+        if (parsedStart && parsedEnd && parsedStart > parsedEnd) {
+            return res.status(400).json({
+                success: false,
+                message: 'startDate cannot be after endDate.',
+            });
         }
 
         const pipeline = [];
@@ -707,14 +706,44 @@ const getReferCountMatrix = async (req, res) => {
             row.totalRefers += count;
         }
 
-        const doctors = Array.from(doctorMap.values()).sort((a, b) => {
+        let finalCategories = categories;
+        let doctors = Array.from(doctorMap.values());
+
+        const requestedCategoryList = typeof categoriesParam === 'string'
+            ? categoriesParam.split(',').map((c) => c.trim()).filter(Boolean)
+            : Array.isArray(categoriesParam)
+                ? categoriesParam.map((c) => String(c || '').trim()).filter(Boolean)
+                : [];
+
+        if (requestedCategoryList.length > 0) {
+            const requestedLowerSet = new Set(requestedCategoryList.map((c) => c.toLowerCase()));
+            finalCategories = categories.filter((c) => requestedLowerSet.has(c.toLowerCase()));
+            doctors = doctors.map((doc) => {
+                const filteredCounts = {};
+                let filteredTotal = 0;
+                for (const cat of finalCategories) {
+                    const val = doc.counts[cat] || 0;
+                    if (val > 0) {
+                        filteredCounts[cat] = val;
+                        filteredTotal += val;
+                    }
+                }
+                return {
+                    ...doc,
+                    counts: filteredCounts,
+                    totalRefers: filteredTotal,
+                };
+            });
+        }
+
+        doctors.sort((a, b) => {
             if (b.totalRefers !== a.totalRefers) return b.totalRefers - a.totalRefers;
             return String(a.name || '').localeCompare(String(b.name || ''));
         });
 
         res.status(200).json({
             success: true,
-            categories,
+            categories: finalCategories,
             doctors,
         });
     } catch (error) {

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import { useModal } from '../context/ModalContext';
+import { formatDateDDMMYYYY } from '@/lib/dateUtils';
 
 const PrintReportModal = ({ isOpen, onClose, orderDetails, doctorDetails }) => {
   const { showAlert } = useModal();
@@ -36,15 +37,9 @@ const PrintReportModal = ({ isOpen, onClose, orderDetails, doctorDetails }) => {
       const startX = 15;
       const secondColX = 595/2;
 
-      // Armaan Siddiqui: Format createdAt date to DD/MM/YYYY
-      const formatDate = (date) => {
-        const d = new Date(date);
-        return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
-      };
-
       // Armaan Siddiqui: Prepare report fields to display
       const fields = [
-        { label: 'Date', value: formatDate(orderDetails.createdAt) },
+        { label: 'Date', value: formatDateDDMMYYYY(orderDetails.createdAt) },
         { label: 'S.No', value: orderDetails.serialNo },
         { label: 'Name', value: orderDetails.name, isHighlighted: true },
         { label: 'Age', value: orderDetails.age },

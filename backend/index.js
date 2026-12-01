@@ -11,6 +11,7 @@ require("dotenv").config();
 // require("dotenv").config({ path: ".env.production" });
 const { generateExcelReport } = require("./controller/generateExcel");
 const { runStartupIntegrityCheck } = require("./startupCheck");
+const { formatISTDate, formatISTDateTime, getISTDateParts } = require("./utils/istDate");
 
 // Importing Routes
 const patientRouter = require("./routes/patient-router");
@@ -63,7 +64,13 @@ app.use(express.static(path.join(__dirname, "dist")));
 
 // Health check endpoint for monitoring and keep-alive
 app.get("/api/health", (req, res) => {
-  res.status(200).json({ status: "ok", timestamp: new Date().toISOString() });
+  const now = new Date();
+  res.status(200).json({
+    status: "ok",
+    date: formatISTDate(now),
+    timestampIST: formatISTDateTime(now),
+    timestamp: now.toISOString(),
+  });
 });
 
 // API Routes
@@ -83,12 +90,12 @@ app.get("*", (req, res) => {
   res.sendFile(path.join(__dirname, "dist", "index.html"));
 });
 
-// Scheduled Job to Generate Excel Report on the Last Day of Each Month at 11:55 PM
-nodeSchedule.scheduleJob("55 23 28-31 * *", async () => {
-  const now = new Date();
-  const lastDayOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+// Scheduled Job to Generate Excel Report on the Last Day of Each Month at 11:55 PM IST
+nodeSchedule.scheduleJob({ rule: "55 23 28-31 * *", tz: "Asia/Kolkata" }, async () => {
+  const parts = getISTDateParts(new Date());
+  const lastDayOfMonth = new Date(Date.UTC(parts.year, parts.month, 0)).getUTCDate();
 
-  if (now.getDate() === lastDayOfMonth) {
+  if (parts.day === lastDayOfMonth) {
     try {
       console.log("Generating Excel Report...");
       const filePath = await generateExcelReport();

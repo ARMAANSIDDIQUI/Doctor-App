@@ -8,6 +8,7 @@ import ModalEditForm from './ModalEditForm';
 import { PDFDocument, rgb } from 'pdf-lib';
 import { StandardFonts } from 'pdf-lib';
 import { useModal } from '../context/ModalContext';
+import { formatDateDDMMYYYY } from '@/lib/dateUtils';
 
 const PrintReport = () => {
     const { showAlert } = useModal();
@@ -91,16 +92,10 @@ const PrintReport = () => {
             const startX = 15;
             const secondColX = 595 / 2;
 
-            // Format date
-            const formatDate = (date) => {
-                const d = new Date(date);
-                return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getFullYear())}`;
-            };
-
             const finalAmount = localOrderDetails.fees - (localOrderDetails.discount || 0);
 
             const fields = [
-                { label: 'Date', value: formatDate(localOrderDetails.createdAt) },
+                { label: 'Date', value: formatDateDDMMYYYY(localOrderDetails.createdAt) },
                 { label: 'S.No', value: localOrderDetails.serialNo },
                 { label: 'Name', value: localOrderDetails.name, isHighlighted: true },
                 { label: 'Age', value: localOrderDetails.age },

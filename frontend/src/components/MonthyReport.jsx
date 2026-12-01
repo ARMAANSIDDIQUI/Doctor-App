@@ -11,7 +11,14 @@ import { RefreshCcw, ChevronUp, ChevronDown, Check, ChevronsUpDown, Search } fro
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import api from "@/common/axios";
-import { format, startOfMonth, endOfMonth, isValid, addDays } from "date-fns";
+import ISTDateInput from "@/components/ui/ISTDateInput";
+import {
+    formatDateDDMMYYYY,
+    formatDateInputIST,
+    getISTMonthBounds,
+    adjustISTDateInput,
+    isoToLocalDate,
+} from "@/lib/dateUtils";
 import { toast } from "react-toastify";
 import { useModal } from "../context/ModalContext";
 import {
@@ -109,19 +116,8 @@ const MonthlyReport = () => {
         dispatch(fetchCategories()).then((res) => setCategories(res.payload || []));
     }, [dispatch]);
     
-    // **CORRECTED ADJUST DATE LOGIC**
     const adjustDate = (dateString, direction) => {
-        // **FIX:** Append 'T00:00:00' to force parsing as local midnight, not UTC midnight.
-        const initialDate = dateString ? new Date(dateString + 'T00:00:00') : new Date();
-        
-        if (!isValid(initialDate)) {
-            return dateString;
-        }
-        const amount = direction === 'increment' ? 1 : -1;
-        const newDate = addDays(initialDate, amount);
-        
-        // format() correctly extracts the local date part as 'yyyy-MM-dd'
-        return format(newDate, 'yyyy-MM-dd');
+        return adjustISTDateInput(dateString, direction);
     };
 
     const groupedData = useMemo(() => {
@@ -152,15 +148,13 @@ const MonthlyReport = () => {
     
     
     const handleShowDatePicker = () => {
-        // **FIX:** Ensure that when reading from state for the DateRangePicker, 
-        // we parse the 'YYYY-MM-DD' string into a Date object correctly.
-        const sDate = startDate ? new Date(startDate + 'T00:00:00') : null;
-        const eDate = endDate ? new Date(endDate + 'T00:00:00') : null;
+        const sDate = isoToLocalDate(startDate);
+        const eDate = isoToLocalDate(endDate);
         
         setDateRange([
             {
-                startDate: isValid(sDate) ? sDate : null,
-                endDate: isValid(eDate) ? eDate : null,
+                startDate: sDate,
+                endDate: eDate,
                 key: "selection",
             },
         ]);
@@ -169,10 +163,8 @@ const MonthlyReport = () => {
 
     const applyDateFilter = () => {
         const { startDate: pickerStartDate, endDate: pickerEndDate } = dateRange[0];
-        // When setting state from DateRangePicker, the date objects are full Date objects.
-        // format() correctly outputs the local 'yyyy-MM-dd' string.
-        if (pickerStartDate) setStartDate(format(pickerStartDate, 'yyyy-MM-dd'));
-        if (pickerEndDate) setEndDate(format(pickerEndDate, 'yyyy-MM-dd'));
+        if (pickerStartDate) setStartDate(formatDateInputIST(pickerStartDate));
+        if (pickerEndDate) setEndDate(formatDateInputIST(pickerEndDate));
         setShowDatePicker(false);
     };
 
@@ -210,9 +202,9 @@ const MonthlyReport = () => {
             params.startDate = startDate;
             params.endDate = endDate;
         } else {
-            const now = new Date();
-            params.startDate = format(startOfMonth(now), 'yyyy-MM-dd');
-            params.endDate = format(endOfMonth(now), 'yyyy-MM-dd');
+            const { start, end } = getISTMonthBounds(0);
+            params.startDate = start;
+            params.endDate = end;
         }
 
         Object.keys(params).forEach(key => params[key] === undefined && delete params[key]);
@@ -417,40 +409,38 @@ const MonthlyReport = () => {
                 <div className="flex flex-col space-y-2 relative">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div>
-                            <Label htmlFor="from-date" className="text-sm font-medium text-slate-700 dark:text-slate-300">From Date</Label>
-                            <div className="relative">
-                                <Input
+                            <Label htmlFor="from-date" className="text-sm font-medium text-slate-700 dark:text-slate-300">From Date (DD/MM/YYYY)</Label>
+                            <div className="flex items-center gap-1">
+                                <ISTDateInput
                                     id="from-date"
-                                    type="date"
                                     value={startDate}
-                                    onChange={(e) => setStartDate(e.target.value)}
-                                    className="p-2 w-full pr-8 bg-slate-50 dark:bg-slate-900/60 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                                    onChange={setStartDate}
+                                    className="p-2 w-full bg-slate-50 dark:bg-slate-900/60 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                                 />
-                                <div className="absolute inset-y-0 right-0 flex flex-col justify-center pr-2">
-                                    <button onClick={() => setStartDate(d => adjustDate(d, 'increment'))} className="cursor-pointer h-1/2 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-tr-md">
+                                <div className="flex flex-col justify-center shrink-0">
+                                    <button type="button" onClick={() => setStartDate(d => adjustDate(d, 'increment'))} className="cursor-pointer p-0.5 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-tr-md">
                                         <ChevronUp className="h-4 w-4 text-slate-600 dark:text-slate-300" />
                                     </button>
-                                    <button onClick={() => setStartDate(d => adjustDate(d, 'decrement'))} className="cursor-pointer h-1/2 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-br-md">
+                                    <button type="button" onClick={() => setStartDate(d => adjustDate(d, 'decrement'))} className="cursor-pointer p-0.5 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-br-md">
                                         <ChevronDown className="h-4 w-4 text-slate-600 dark:text-slate-300" />
                                     </button>
                                 </div>
                             </div>
                         </div>
                         <div>
-                            <Label htmlFor="to-date" className="text-sm font-medium text-slate-700 dark:text-slate-300">To Date</Label>
-                            <div className="relative">
-                                <Input
+                            <Label htmlFor="to-date" className="text-sm font-medium text-slate-700 dark:text-slate-300">To Date (DD/MM/YYYY)</Label>
+                            <div className="flex items-center gap-1">
+                                <ISTDateInput
                                     id="to-date"
-                                    type="date"
                                     value={endDate}
-                                    onChange={(e) => setEndDate(e.target.value)}
-                                    className="p-2 w-full pr-8 bg-slate-50 dark:bg-slate-900/60 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
+                                    onChange={setEndDate}
+                                    className="p-2 w-full bg-slate-50 dark:bg-slate-900/60 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100"
                                 />
-                                <div className="absolute inset-y-0 right-0 flex flex-col justify-center pr-2">
-                                    <button onClick={() => setEndDate(d => adjustDate(d, 'increment'))} className="cursor-pointer h-1/2 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-tr-md">
+                                <div className="flex flex-col justify-center shrink-0">
+                                    <button type="button" onClick={() => setEndDate(d => adjustDate(d, 'increment'))} className="cursor-pointer p-0.5 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-tr-md">
                                         <ChevronUp className="h-4 w-4 text-slate-600 dark:text-slate-300" />
                                     </button>
-                                    <button onClick={() => setEndDate(d => adjustDate(d, 'decrement'))} className="cursor-pointer h-1/2 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-br-md">
+                                    <button type="button" onClick={() => setEndDate(d => adjustDate(d, 'decrement'))} className="cursor-pointer p-0.5 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-br-md">
                                         <ChevronDown className="h-4 w-4 text-slate-600 dark:text-slate-300" />
                                     </button>
                                 </div>
@@ -467,6 +457,7 @@ const MonthlyReport = () => {
                                 onChange={(item) => setDateRange([item.selection])}
                                 moveRangeOnFirstSelection={false}
                                 ranges={dateRange}
+                                dateDisplayFormat="dd/MM/yyyy"
                                 className="text-sm"
                             />
                             <div className="mt-2 flex gap-2 justify-end">
@@ -584,7 +575,7 @@ const MonthlyReport = () => {
                                 group.orders.map((order) => (
                                     <tr key={order._id} className="hover:bg-slate-50/80 dark:hover:bg-slate-700/40 transition-colors">
                                         <td className="py-3.5 px-4 font-mono font-bold text-slate-900 dark:text-white">{order.serialNo}</td>
-                                        <td className="py-3.5 px-4 text-xs text-slate-500 dark:text-slate-400">{new Date(order.createdAt).toLocaleDateString('en-GB')}</td>
+                                        <td className="py-3.5 px-4 text-xs text-slate-500 dark:text-slate-400">{formatDateDDMMYYYY(order.createdAt)}</td>
                                         <td className="py-3.5 px-4 font-semibold text-slate-900 dark:text-white">{order.name || "Unknown"}</td>
                                         <td className="py-3.5 px-4 font-semibold text-indigo-700 dark:text-amber-400">{order.referredBy?.name || "Unknown"}</td>
                                         <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300 text-xs">{order.referredBy?.phoneNo || "N/A"}</td>

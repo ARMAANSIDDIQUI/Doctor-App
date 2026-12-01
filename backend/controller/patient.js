@@ -2,6 +2,7 @@ const Patient = require("../Model/patient");
 const DoctorDB = require("../Model/Doctor");
 const Order = require("../Model/Order");
 const mongoose = require("mongoose");
+const { parseISTDateBoundary } = require("../utils/istDate");
 
 const AddPatient = async (req, res) => {
   const { name, age, gender, address, phoneNo } = req.body;
@@ -135,11 +136,16 @@ const getPatientsByDoctorAndDate = async (req, res) => {
       return res.status(400).json({ message: "Missing required parameters." });
     }
 
-    const start = new Date(startDate);
-    start.setHours(0, 0, 0, 0);
+    const start = parseISTDateBoundary(startDate, false);
+    const end = parseISTDateBoundary(endDate, true);
 
-    const end = new Date(endDate);
-    end.setHours(23, 59, 59, 999);
+    if (!start || !end) {
+      return res.status(400).json({ message: "Invalid startDate or endDate parameter." });
+    }
+
+    if (start > end) {
+      return res.status(400).json({ message: "startDate cannot be after endDate." });
+    }
 
     let doctorMatch;
 
