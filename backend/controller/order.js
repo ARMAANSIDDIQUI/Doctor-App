@@ -629,7 +629,7 @@ const getReferCountMatrix = async (req, res) => {
         const [allDoctors, allCategories, aggregatedCounts] = await Promise.all([
             DoctorDB.find({}).select('_id name phoneNo address').sort({ name: 1 }).lean(),
             Category.find({}).select('_id name').sort({ name: 1 }).lean(),
-            Order.aggregate(pipeline).allowDiskUse(true),
+            Order.aggregate(pipeline),
         ]);
 
         // Build canonical category list (case-insensitive deduplicated)

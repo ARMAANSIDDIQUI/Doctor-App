@@ -1,11 +1,33 @@
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
 import api, { adminApi } from "@/common/axios";
 
+// Helper to check if a JWT string is structurally valid and not expired
+export const isTokenValid = (token) => {
+  if (!token || typeof token !== "string") return false;
+  const parts = token.split(".");
+  if (parts.length !== 3) return false;
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
+    const payload = JSON.parse(atob(padded));
+    if (typeof payload.exp === "number" && payload.exp * 1000 <= Date.now()) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 // Helper to get token from storage
-const getSavedToken = () => localStorage.getItem("token") || localStorage.getItem("authToken");
+const getSavedToken = () => {
+  if (typeof localStorage === "undefined") return null;
+  return localStorage.getItem("token") || localStorage.getItem("authToken");
+};
 
 // Helper to store tokens consistently
 const setAuthTokens = (token, role = null, username = null) => {
+  if (typeof localStorage === "undefined") return;
   if (token) {
     localStorage.setItem("token", token);
     localStorage.setItem("authToken", token);
@@ -20,10 +42,22 @@ const setAuthTokens = (token, role = null, username = null) => {
 
 // Helper to clear tokens consistently
 const clearAuthTokens = () => {
+  if (typeof localStorage === "undefined") return;
   localStorage.removeItem("token");
   localStorage.removeItem("authToken");
   localStorage.removeItem("userRole");
   localStorage.removeItem("operatorName");
+};
+
+// Helper to retrieve a saved token only if valid/unexpired, clearing stale tokens
+const getValidSavedToken = () => {
+  const token = getSavedToken();
+  if (!token) return null;
+  if (!isTokenValid(token)) {
+    clearAuthTokens();
+    return null;
+  }
+  return token;
 };
 
 // Async thunk: Operator Login
@@ -78,11 +112,13 @@ export const checkAuth = createAsyncThunk(
   }
 );
 
+const validInitialToken = getValidSavedToken();
+
 const initialState = {
-  isAuthenticated: !!getSavedToken(),
-  token: getSavedToken() || null,
+  isAuthenticated: Boolean(validInitialToken),
+  token: validInitialToken,
   user: null,
-  role: localStorage.getItem("userRole") || null,
+  role: validInitialToken && typeof localStorage !== "undefined" ? localStorage.getItem("userRole") || null : null,
   loading: false,
   error: null,
 };

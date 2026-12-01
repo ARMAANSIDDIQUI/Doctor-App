@@ -1,32 +1,64 @@
 import { useEffect, useState } from "react";
 import { Navigate, useLocation } from "react-router-dom";
-import api from '@/common/axios';;
+import { useDispatch } from "react-redux";
+import api from "@/common/axios";
+import { logout, isTokenValid } from "@/store/auth";
 
 function CheckAuth({ children }) {
   const location = useLocation();
+  const dispatch = useDispatch();
   const [loading, setLoading] = useState(true);
-  const [isAuthenticated, setIsAuthenticated] = useState(true);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
 
   useEffect(() => {
-    // Check authentication on component mount
-    const checkAuth = async () => {
+    let cancelled = false;
+
+    const verifyAuth = async () => {
+      const token = localStorage.getItem("token") || localStorage.getItem("authToken");
+
+      if (!token || !isTokenValid(token)) {
+        dispatch(logout());
+        if (!cancelled) {
+          setIsAuthenticated(false);
+          setLoading(false);
+        }
+        return;
+      }
+
       try {
         const response = await api.get("/checkauth", {
           headers: {
-            Authorization: "Bearer " + localStorage.getItem("token"),
+            Authorization: `Bearer ${token}`,
           },
         });
-        setIsAuthenticated(response.data.success);
+        const isValidAdmin = Boolean(
+          response.data?.success && response.data?.user?.role === "admin"
+        );
+        if (!response.data?.success) {
+          dispatch(logout());
+        }
+        if (!cancelled) {
+          setIsAuthenticated(isValidAdmin);
+        }
       } catch (error) {
         console.error("Auth check failed:", error);
-        setIsAuthenticated(false);
+        dispatch(logout());
+        if (!cancelled) {
+          setIsAuthenticated(false);
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
 
-    checkAuth();
-  }, [location]);
+    verifyAuth();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [location.pathname, dispatch]);
 
 
   // Show a loading indicator while the auth check is in progress

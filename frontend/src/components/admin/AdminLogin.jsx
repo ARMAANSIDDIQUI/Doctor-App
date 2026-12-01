@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { loginAdmin } from '../../store/auth';
+import { loginAdmin, isTokenValid } from '../../store/auth';
 import { useNavigate, Link } from 'react-router-dom';
 import { Shield, User, Lock, ArrowRight, ArrowLeft, Eye, EyeOff } from 'lucide-react';
 
@@ -10,7 +10,7 @@ const AdminLogin = () => {
   const [showPassword, setShowPassword] = useState(false);
   const dispatch = useDispatch();
   const navigate = useNavigate();
-  const { isAuthenticated, role, loading, error } = useSelector((state) => state.auth);
+  const { isAuthenticated, role, token, loading, error } = useSelector((state) => state.auth);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -21,10 +21,10 @@ const AdminLogin = () => {
   };
 
   useEffect(() => {
-    if (isAuthenticated && role === 'admin') {
-      navigate('/admin/dashboard');
+    if (isAuthenticated && role === 'admin' && isTokenValid(token)) {
+      navigate('/admin/dashboard', { replace: true });
     }
-  }, [isAuthenticated, role, navigate]);
+  }, [isAuthenticated, role, token, navigate]);
 
   return (
     <div className="min-h-screen w-full flex items-center justify-center bg-gradient-to-br from-indigo-50/80 via-slate-50 to-blue-50/60 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 p-4 sm:p-6 transition-colors">
