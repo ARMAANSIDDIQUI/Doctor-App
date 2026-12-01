@@ -24,6 +24,10 @@ import {
   Activity,
   CheckSquare,
   Calendar,
+  Phone,
+  MapPin,
+  UserCheck,
+  X,
 } from "lucide-react";
 
 const csvSafe = (field) => {
@@ -47,6 +51,8 @@ const ReferCount = () => {
   const [sortConfig, setSortConfig] = useState({ key: "total", direction: "desc" });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [hoveredDoctor, setHoveredDoctor] = useState(null);
+  const [pinnedDoctor, setPinnedDoctor] = useState(null);
 
   const hasInitializedCategoriesRef = useRef(false);
   const isInvalidDateRange = Boolean(startDate && endDate && startDate > endDate);
@@ -257,6 +263,32 @@ const ReferCount = () => {
       <ArrowDown className="h-3.5 w-3.5 text-indigo-600 dark:text-amber-400 shrink-0" />
     );
   };
+
+  const handleDoctorMouseEnter = (doctor, event) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const cardWidth = 300;
+    const cardHeight = 175;
+    const left = Math.min(
+      Math.max(12, rect.right + 12),
+      Math.max(12, window.innerWidth - cardWidth - 12)
+    );
+    const top =
+      rect.top + cardHeight > window.innerHeight - 16
+        ? Math.max(12, rect.bottom - cardHeight)
+        : Math.max(12, rect.top - 8);
+    setHoveredDoctor({ doctor, top, left });
+  };
+
+  const handleDoctorMouseLeave = () => {
+    setHoveredDoctor(null);
+  };
+
+  useEffect(() => {
+    if (!hoveredDoctor) return;
+    const clearHover = () => setHoveredDoctor(null);
+    window.addEventListener("scroll", clearHover, true);
+    return () => window.removeEventListener("scroll", clearHover, true);
+  }, [hoveredDoctor]);
 
   const applyPreset = (preset) => {
     if (preset === "all") {
@@ -750,9 +782,19 @@ const ReferCount = () => {
                       <td className="py-3 px-4 text-center text-xs font-mono text-slate-400 dark:text-slate-500">
                         {idx + 1}
                       </td>
-                      <td className="py-3 px-4 sticky left-0 z-10 bg-white dark:bg-slate-800 group-hover:bg-slate-50 dark:group-hover:bg-slate-700/80 border-r border-slate-200/70 dark:border-slate-700/70 font-semibold text-slate-900 dark:text-white whitespace-nowrap transition-colors">
+                      <td
+                        onMouseEnter={(e) => handleDoctorMouseEnter(row, e)}
+                        onMouseLeave={handleDoctorMouseLeave}
+                        onClick={() => {
+                          setHoveredDoctor(null);
+                          setPinnedDoctor(row);
+                        }}
+                        className="py-3 px-4 sticky left-0 z-10 bg-white dark:bg-slate-800 group-hover:bg-slate-50 dark:group-hover:bg-slate-700/80 border-r border-slate-200/70 dark:border-slate-700/70 font-semibold text-slate-900 dark:text-white whitespace-nowrap transition-colors cursor-pointer"
+                      >
                         <div className="flex items-center gap-2">
-                          <span>{row.name}</span>
+                          <span className="hover:text-indigo-600 dark:hover:text-amber-400 hover:underline decoration-dotted underline-offset-4 transition-colors">
+                            {row.name}
+                          </span>
                           {row.isNone && (
                             <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300">
                               Direct
@@ -813,6 +855,134 @@ const ReferCount = () => {
           )}
         </div>
       </div>
+
+      {/* Floating Hover Doctor Details Modal */}
+      {hoveredDoctor && !pinnedDoctor && (
+        <div
+          role="dialog"
+          aria-label="Doctor details"
+          style={{ top: `${hoveredDoctor.top}px`, left: `${hoveredDoctor.left}px` }}
+          className="fixed z-50 w-[300px] pointer-events-none rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xl p-4 space-y-3 animate-in fade-in duration-100"
+        >
+          <div className="flex items-start gap-2.5 border-b border-slate-100 dark:border-slate-700/80 pb-2.5">
+            <div className="h-8 w-8 rounded-xl bg-indigo-50 dark:bg-amber-950/60 text-indigo-600 dark:text-amber-400 flex items-center justify-center shrink-0 border border-indigo-200/60 dark:border-amber-800/60">
+              <UserCheck className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-amber-400">
+                Doctor Details
+              </p>
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                {hoveredDoctor.doctor.name}
+              </h4>
+            </div>
+          </div>
+
+          <div className="space-y-2 text-xs text-slate-600 dark:text-slate-300">
+            <div className="flex items-center gap-2">
+              <Phone className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="font-semibold text-slate-500 dark:text-slate-400">Phone:</span>
+              <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                {hoveredDoctor.doctor.phoneNo && hoveredDoctor.doctor.phoneNo !== 0
+                  ? hoveredDoctor.doctor.phoneNo
+                  : "N/A"}
+              </span>
+            </div>
+            <div className="flex items-start gap-2">
+              <MapPin className="h-3.5 w-3.5 text-rose-500 dark:text-rose-400 shrink-0 mt-0.5" />
+              <span className="font-semibold text-slate-500 dark:text-slate-400 shrink-0">Address:</span>
+              <span className="font-medium text-slate-800 dark:text-slate-200 break-words">
+                {hoveredDoctor.doctor.address || "N/A"}
+              </span>
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-700/80 flex items-center justify-between text-[11px]">
+            <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+              Total Refers: {hoveredDoctor.doctor.rowTotal}
+            </span>
+            <span className="text-slate-400 dark:text-slate-500">Click name to pin</span>
+          </div>
+        </div>
+      )}
+
+      {/* Pinned Doctor Details Modal (on Click) */}
+      {pinnedDoctor && (
+        <div
+          onClick={() => setPinnedDoctor(null)}
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xl p-6 space-y-4 animate-in fade-in zoom-in-95 duration-150"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-700 pb-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="h-10 w-10 rounded-2xl bg-indigo-50 dark:bg-amber-950/60 text-indigo-600 dark:text-amber-400 flex items-center justify-center shrink-0 border border-indigo-200/60 dark:border-amber-800/60">
+                  <UserCheck className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-amber-400">
+                    Doctor Details
+                  </span>
+                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white truncate">
+                    {pinnedDoctor.name}
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPinnedDoctor(null)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-sm text-slate-700 dark:text-slate-200">
+              <div className="flex items-center gap-2.5 p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-700/70">
+                <Phone className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Phone Number
+                  </p>
+                  <p className="font-mono font-bold text-slate-900 dark:text-white">
+                    {pinnedDoctor.phoneNo && pinnedDoctor.phoneNo !== 0
+                      ? pinnedDoctor.phoneNo
+                      : "N/A"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-2.5 p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-700/70">
+                <MapPin className="h-4 w-4 text-rose-500 dark:text-rose-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Address
+                  </p>
+                  <p className="font-medium text-slate-800 dark:text-slate-200 break-words">
+                    {pinnedDoctor.address || "N/A"}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="pt-2 flex items-center justify-between">
+              <span className="inline-flex items-center px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-bold text-xs border border-emerald-200/60 dark:border-emerald-800/60">
+                Total Refers: {pinnedDoctor.rowTotal}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setPinnedDoctor(null)}
+                className="rounded-xl text-xs"
+              >
+                Close
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
