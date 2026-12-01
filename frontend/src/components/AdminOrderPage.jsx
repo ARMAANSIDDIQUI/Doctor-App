@@ -195,7 +195,9 @@ const AdminOrdersPage = () => {
     });
     if (confirmed) {
       try {
-        await Promise.all(selectedOrders.map(orderId => api.delete(`/orders/${orderId}`)));
+        for (const orderId of selectedOrders) {
+          await api.delete(`/orders/${orderId}`);
+        }
         showAlert({ title: 'Deleted', message: 'Selected orders deleted successfully!', type: 'success' });
         if (paginatedOrders.length === selectedOrders.length && currentPage > 1) {
           setCurrentPage(currentPage - 1);

@@ -1,7 +1,130 @@
 const Counter = require('../Model/Counter');
 const Order = require('../Model/Order');
 const DoctorDB = require('../Model/Doctor');
+const Category = require('../Model/Category');
 const mongoose = require('mongoose');
+
+const dateOperationQueues = new Map();
+
+/**
+ * Serializes operations for the same DDMMYYYY date prefix so serial number
+ * generation and post-delete renumbering cannot interleave or collide.
+ */
+const withDateLock = (dateKey, taskFn) => {
+    const previous = dateOperationQueues.get(dateKey) || Promise.resolve();
+    const current = previous.then(taskFn, taskFn);
+    const tail = current.finally(() => {
+        if (dateOperationQueues.get(dateKey) === tail) {
+            dateOperationQueues.delete(dateKey);
+        }
+    });
+    dateOperationQueues.set(dateKey, tail);
+    return current;
+};
+
+/**
+ * Parses a YYYY-MM-DD or ISO date string into a local IST day boundary.
+ */
+const parseDateBoundary = (dateStr, isEnd = false) => {
+    if (!dateStr) return null;
+    const trimmed = String(dateStr).trim();
+    const dateOnlyMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+
+    let parsed;
+    if (dateOnlyMatch) {
+        const year = parseInt(dateOnlyMatch[1], 10);
+        const month = parseInt(dateOnlyMatch[2], 10) - 1;
+        const day = parseInt(dateOnlyMatch[3], 10);
+        parsed = new Date(
+            year,
+            month,
+            day,
+            isEnd ? 23 : 0,
+            isEnd ? 59 : 0,
+            isEnd ? 59 : 0,
+            isEnd ? 999 : 0
+        );
+    } else {
+        parsed = new Date(trimmed);
+        if (!Number.isNaN(parsed.getTime())) {
+            parsed.setHours(
+                isEnd ? 23 : 0,
+                isEnd ? 59 : 0,
+                isEnd ? 59 : 0,
+                isEnd ? 999 : 0
+            );
+        }
+    }
+
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
+/**
+ * Reassigns sequential daily serial numbers (DDMMYYYY01, 02, ...) for all remaining
+ * orders of a given DDMMYYYY date prefix and syncs the daily Counter document.
+ */
+const reassignDailySerialNumbers = async (datePrefix) => {
+    if (!datePrefix || !/^\d{8}$/.test(datePrefix)) {
+        return 0;
+    }
+
+    const ordersForDay = await Order.find({
+        serialNo: new RegExp(`^${datePrefix}\\d+$`),
+    })
+        .select('_id serialNo createdAt')
+        .lean();
+
+    ordersForDay.sort((a, b) => {
+        const seqA = parseInt(String(a.serialNo).slice(8), 10);
+        const seqB = parseInt(String(b.serialNo).slice(8), 10);
+        if (seqA !== seqB) return seqA - seqB;
+
+        const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        if (timeA !== timeB) return timeA - timeB;
+
+        return String(a._id).localeCompare(String(b._id));
+    });
+
+    const updates = [];
+    for (let i = 0; i < ordersForDay.length; i++) {
+        const order = ordersForDay[i];
+        const expectedSerialNo = `${datePrefix}${String(i + 1).padStart(2, '0')}`;
+        if (order.serialNo !== expectedSerialNo) {
+            updates.push({
+                _id: order._id,
+                expectedSerialNo,
+            });
+        }
+    }
+
+    if (updates.length > 0) {
+        // Two-phase bulkWrite avoids unique index collisions when shifting numbers downward
+        const tempOps = updates.map((item) => ({
+            updateOne: {
+                filter: { _id: item._id },
+                update: { $set: { serialNo: `__REASSIGN__${item._id}` } },
+            },
+        }));
+        const finalOps = updates.map((item) => ({
+            updateOne: {
+                filter: { _id: item._id },
+                update: { $set: { serialNo: item.expectedSerialNo } },
+            },
+        }));
+
+        await Order.bulkWrite(tempOps, { ordered: true });
+        await Order.bulkWrite(finalOps, { ordered: true });
+    }
+
+    await Counter.findOneAndUpdate(
+        { date: datePrefix },
+        { $set: { count: ordersForDay.length } },
+        { upsert: true }
+    );
+
+    return updates.length;
+};
 
 const PlaceOrder = async (req, res) => {
     try {
@@ -40,20 +163,12 @@ const PlaceOrder = async (req, res) => {
             console.warn(`Invalid non-ObjectId referredBy value received: ${referredByFromRequest}. Assigning to 'None'.`);
         }
 
-        // --- STEP 2: GENERATE SERIAL NUMBER ATOMICALLY ---
+        // --- STEP 2 & STEP 4: GENERATE SERIAL NUMBER ATOMICALLY & SAVE ORDER ---
         const today = new Date();
         const day = String(today.getDate()).padStart(2, '0');
         const month = String(today.getMonth() + 1).padStart(2, '0');
         const yearStr = today.getFullYear();
         const todayString = `${day}${month}${yearStr}`;
-
-        const counter = await Counter.findOneAndUpdate(
-            { date: todayString },
-            { $inc: { count: 1 } },
-            { upsert: true, new: true, setDefaultsOnInsert: true }
-        );
-
-        const serialNo = `${todayString}${String(counter.count).padStart(2, '0')}`;
 
         // --- STEP 3: UPDATE COMMISSION (Only if NOT the 'None' Doctor) ---
         const commission = referralFee - discount;
@@ -68,28 +183,37 @@ const PlaceOrder = async (req, res) => {
             }
         }
 
-        // --- STEP 4: CREATE AND SAVE ORDER ---
-        const newOrder = new Order({
-            serialNo,
-            name,
-            age,
-            gender,
-            address,
-            phoneNo,
-            referredBy: referredByDoctorId,
-            category,
-            subcategory,
-            fees,
-            discount,
-            finalPayment,
-            paymentMode,
-            referralFee,
-            placedBy,
-            online,
-            cash,
-        });
+        const savedOrder = await withDateLock(todayString, async () => {
+            const counter = await Counter.findOneAndUpdate(
+                { date: todayString },
+                { $inc: { count: 1 } },
+                { upsert: true, new: true, setDefaultsOnInsert: true }
+            );
 
-        const savedOrder = await newOrder.save();
+            const serialNo = `${todayString}${String(counter.count).padStart(2, '0')}`;
+
+            const newOrder = new Order({
+                serialNo,
+                name,
+                age,
+                gender,
+                address,
+                phoneNo,
+                referredBy: referredByDoctorId,
+                category,
+                subcategory,
+                fees,
+                discount,
+                finalPayment,
+                paymentMode,
+                referralFee,
+                placedBy,
+                online,
+                cash,
+            });
+
+            return newOrder.save();
+        });
 
         res.status(201).json({
             message: 'Order placed successfully',
@@ -208,26 +332,54 @@ const DeleteOrder = async (req, res) => {
             });
         }
 
-        // Revert doctor commission upon deleting the order
-        if (orderToDelete.referredBy) {
-            const noneDoctor = await DoctorDB.findOne({ name: /^None$/i });
-            const isNone = noneDoctor && String(orderToDelete.referredBy) === String(noneDoctor._id);
-            if (!isNone && String(orderToDelete.referredBy).toLowerCase() !== 'none') {
-                const commission = (orderToDelete.referralFee || 0) - (orderToDelete.discount || 0);
-                if (commission > 0) {
-                    const doctor = await DoctorDB.findById(orderToDelete.referredBy);
-                    if (doctor) {
-                        doctor.totalCommission = Math.max(0, (doctor.totalCommission || 0) - commission);
-                        await doctor.save();
+        const datePrefixMatch = String(orderToDelete.serialNo || '').match(/^(\d{8})(\d+)$/);
+        const datePrefix = datePrefixMatch ? datePrefixMatch[1] : null;
+
+        const performDelete = async () => {
+            const existing = await Order.findById(orderId);
+            if (!existing) {
+                return null;
+            }
+
+            // Revert doctor commission upon deleting the order
+            if (existing.referredBy) {
+                const noneDoctor = await DoctorDB.findOne({ name: /^None$/i });
+                const isNone = noneDoctor && String(existing.referredBy) === String(noneDoctor._id);
+                if (!isNone && String(existing.referredBy).toLowerCase() !== 'none') {
+                    const commission = (existing.referralFee || 0) - (existing.discount || 0);
+                    if (commission > 0) {
+                        const doctor = await DoctorDB.findById(existing.referredBy);
+                        if (doctor) {
+                            doctor.totalCommission = Math.max(0, (doctor.totalCommission || 0) - commission);
+                            await doctor.save();
+                        }
                     }
                 }
             }
+
+            await Order.findByIdAndDelete(orderId);
+
+            if (datePrefix) {
+                const reassignedCount = await reassignDailySerialNumbers(datePrefix);
+                return { deleted: true, reassignedCount };
+            }
+
+            return { deleted: true, reassignedCount: 0 };
+        };
+
+        const result = datePrefix
+            ? await withDateLock(datePrefix, performDelete)
+            : await performDelete();
+
+        if (!result) {
+            return res.status(404).json({
+                message: 'Order not found',
+            });
         }
 
-        await Order.findByIdAndDelete(orderId);
-
         res.status(200).json({
-            message: 'Order deleted successfully',
+            message: 'Order deleted and serial numbers adjusted successfully',
+            reassignedCount: result.reassignedCount,
         });
     } catch (error) {
         console.error('Error deleting order:', error);
@@ -421,6 +573,160 @@ const getOrdersWithFilters = async (req, res) => {
     }
 };
 
+const getReferCountMatrix = async (req, res) => {
+    try {
+        if (!req.user || (req.user.role !== 'admin' && !req.user.admin)) {
+            return res.status(403).json({
+                success: false,
+                message: 'Admin access required',
+            });
+        }
+
+        const { startDate, endDate } = req.query;
+        const matchStage = {};
+
+        if (startDate) {
+            const start = parseDateBoundary(startDate, false);
+            if (!start) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Invalid startDate parameter.',
+                });
+            }
+            matchStage.createdAt = { ...(matchStage.createdAt || {}), $gte: start };
+        }
+
+        if (endDate) {
+            const end = parseDateBoundary(endDate, true);
+            if (!end) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Invalid endDate parameter.',
+                });
+            }
+            matchStage.createdAt = { ...(matchStage.createdAt || {}), $lte: end };
+        }
+
+        const pipeline = [];
+        if (Object.keys(matchStage).length > 0) {
+            pipeline.push({ $match: matchStage });
+        }
+        pipeline.push({
+            $group: {
+                _id: {
+                    doctorId: {
+                        $cond: {
+                            if: { $in: [{ $type: '$referredBy' }, ['objectId', 'string', 'int', 'long', 'double']] },
+                            then: { $toString: '$referredBy' },
+                            else: 'NONE',
+                        },
+                    },
+                    category: { $trim: { input: { $ifNull: ['$category', 'Uncategorized'] } } },
+                },
+                count: { $sum: 1 },
+            },
+        });
+
+        const [allDoctors, allCategories, aggregatedCounts] = await Promise.all([
+            DoctorDB.find({}).select('_id name phoneNo address').sort({ name: 1 }).lean(),
+            Category.find({}).select('_id name').sort({ name: 1 }).lean(),
+            Order.aggregate(pipeline).allowDiskUse(true),
+        ]);
+
+        // Build canonical category list (case-insensitive deduplicated)
+        const categories = [];
+        const canonicalCategoryByLower = new Map();
+
+        const registerCategory = (rawName) => {
+            const trimmed = String(rawName || '').trim() || 'Uncategorized';
+            const lower = trimmed.toLowerCase();
+            if (!canonicalCategoryByLower.has(lower)) {
+                canonicalCategoryByLower.set(lower, trimmed);
+                categories.push(trimmed);
+            }
+            return canonicalCategoryByLower.get(lower);
+        };
+
+        for (const cat of allCategories) {
+            const trimmed = String(cat?.name || '').trim();
+            if (trimmed) {
+                registerCategory(trimmed);
+            }
+        }
+
+        // Build doctor rows keyed by stringified _id
+        const doctorMap = new Map();
+        let noneDoctorKey = null;
+
+        for (const doc of allDoctors) {
+            const idStr = String(doc._id);
+            const isNone = /^none$/i.test(String(doc.name || '').trim());
+            if (isNone && !noneDoctorKey) {
+                noneDoctorKey = idStr;
+            }
+            doctorMap.set(idStr, {
+                _id: idStr,
+                name: doc.name,
+                phoneNo: doc.phoneNo ?? 'N/A',
+                address: doc.address || 'N/A',
+                isNone,
+                counts: {},
+                totalRefers: 0,
+            });
+        }
+
+        const ensureNoneRow = () => {
+            if (noneDoctorKey && doctorMap.has(noneDoctorKey)) {
+                return noneDoctorKey;
+            }
+            noneDoctorKey = 'NONE';
+            if (!doctorMap.has('NONE')) {
+                doctorMap.set('NONE', {
+                    _id: 'NONE',
+                    name: 'None',
+                    phoneNo: 'N/A',
+                    address: 'N/A',
+                    isNone: true,
+                    counts: {},
+                    totalRefers: 0,
+                });
+            }
+            return 'NONE';
+        };
+
+        for (const bucket of aggregatedCounts) {
+            const rawDoctorId = String(bucket._id?.doctorId || '').trim();
+            const count = Number(bucket.count) || 0;
+            if (count <= 0) continue;
+
+            const canonicalCategory = registerCategory(bucket._id?.category);
+            const doctorKey = doctorMap.has(rawDoctorId) ? rawDoctorId : ensureNoneRow();
+            const row = doctorMap.get(doctorKey);
+
+            row.counts[canonicalCategory] = (row.counts[canonicalCategory] || 0) + count;
+            row.totalRefers += count;
+        }
+
+        const doctors = Array.from(doctorMap.values()).sort((a, b) => {
+            if (b.totalRefers !== a.totalRefers) return b.totalRefers - a.totalRefers;
+            return String(a.name || '').localeCompare(String(b.name || ''));
+        });
+
+        res.status(200).json({
+            success: true,
+            categories,
+            doctors,
+        });
+    } catch (error) {
+        console.error('Error generating refer count matrix:', error);
+        res.status(500).json({
+            success: false,
+            message: 'Error generating refer count matrix.',
+            error: error.message,
+        });
+    }
+};
+
 module.exports = {
     PlaceOrder,
     fetchOrder,
@@ -432,4 +738,7 @@ module.exports = {
     fetchFilteredOrders,
     getTotalOrdersCount,
     getOrdersWithFilters,
+    getReferCountMatrix,
+    reassignDailySerialNumbers,
+    parseDateBoundary,
 };

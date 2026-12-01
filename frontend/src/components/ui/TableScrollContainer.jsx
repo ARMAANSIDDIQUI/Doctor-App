@@ -57,7 +57,7 @@ const TableScrollContainer = ({ children, className = "" }) => {
       <div
         ref={bottomScrollRef}
         onScroll={handleBottomScroll}
-        className="w-full overflow-x-auto border border-slate-200/80 rounded-2xl shadow-xs bg-white"
+        className="w-full overflow-x-auto border border-slate-200/80 dark:border-slate-700/80 rounded-2xl shadow-xs bg-white dark:bg-slate-800"
       >
         <div ref={tableWrapperRef} className="w-full min-w-max">
           {children}

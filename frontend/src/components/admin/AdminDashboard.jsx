@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { fetchTotalDoctorsCount } from "../../store/doctor/index.js";
 import { fetchTotalPatientsCount } from "../../store/patient/index.js";
 import { fetchTotalOrdersCount } from "../../store/order/index.js";
-import { UserCheck, Users, Receipt, FileText, Tag, ArrowRight } from 'lucide-react';
+import { UserCheck, Users, Receipt, FileText, Tag, ArrowRight, LayoutGrid } from 'lucide-react';
 
 const AdminDashBoard = () => {
   const dispatch = useDispatch();
@@ -25,6 +25,7 @@ const AdminDashBoard = () => {
     { label: 'Manage Categories', desc: 'Configure scan categories & subcategories', path: '/admin/category', icon: Tag, color: 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400' },
     { label: 'View Transactions', desc: 'Search, alter & export order reports', path: '/admin/reports', icon: Receipt, color: 'bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400' },
     { label: 'Monthly Reports', desc: 'Generate doctor commission summary', path: '/admin/monthlyReport', icon: FileText, color: 'bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400' },
+    { label: 'Refer Count Matrix', desc: 'Doctor vs test category referral counts & CSV', path: '/admin/referCount', icon: LayoutGrid, color: 'bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400' },
   ];
 
   return (
@@ -96,7 +97,7 @@ const AdminDashBoard = () => {
         {/* Quick Actions */}
         <div className="space-y-4">
           <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">Quick Actions</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-6">
             {quickActions.map((action, idx) => {
               const Icon = action.icon;
               return (

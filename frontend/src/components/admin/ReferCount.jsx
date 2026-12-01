@@ -1,0 +1,800 @@
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import api from "@/common/axios";
+import { format, startOfMonth, endOfMonth, subMonths } from "date-fns";
+import { toast } from "react-toastify";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Button } from "@/components/ui/button";
+import TableScrollContainer from "@/components/ui/TableScrollContainer";
+import {
+  Download,
+  Search,
+  RefreshCcw,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  Users,
+  Tag,
+  Activity,
+  CheckSquare,
+  Calendar,
+} from "lucide-react";
+
+const csvSafe = (field) => {
+  const str = String(field === null || typeof field === "undefined" ? "" : field);
+  if (str.includes(",") || str.includes('"') || str.includes("\n") || str.includes("\r")) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+};
+
+const ReferCount = () => {
+  const [categories, setCategories] = useState([]);
+  const [doctors, setDoctors] = useState([]);
+  const [selectedCategories, setSelectedCategories] = useState([]);
+  const [categorySearch, setCategorySearch] = useState("");
+  const [doctorSearch, setDoctorSearch] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [showZeroDoctors, setShowZeroDoctors] = useState(false);
+  const [includeNone, setIncludeNone] = useState(false);
+  const [sortConfig, setSortConfig] = useState({ key: "total", direction: "desc" });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const hasInitializedCategoriesRef = useRef(false);
+
+  const fetchMatrixData = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const params = {};
+      if (startDate) params.startDate = startDate;
+      if (endDate) params.endDate = endDate;
+
+      const response = await api.get("/orders/refer-count-matrix", { params });
+      const fetchedCategories = Array.isArray(response.data?.categories)
+        ? response.data.categories
+        : [];
+      const fetchedDoctors = Array.isArray(response.data?.doctors)
+        ? response.data.doctors
+        : [];
+
+      setCategories(fetchedCategories);
+      setDoctors(fetchedDoctors);
+
+      setSelectedCategories((prevSelected) => {
+        if (!hasInitializedCategoriesRef.current) {
+          hasInitializedCategoriesRef.current = true;
+          return fetchedCategories;
+        }
+        const fetchedSet = new Set(fetchedCategories);
+        return prevSelected.filter((cat) => fetchedSet.has(cat));
+      });
+    } catch (err) {
+      console.error("Error fetching refer count matrix:", err);
+      const message =
+        err.response?.data?.message || "Failed to load referral matrix data.";
+      setError(message);
+      toast.error(message);
+    } finally {
+      setLoading(false);
+    }
+  }, [startDate, endDate]);
+
+  useEffect(() => {
+    fetchMatrixData();
+  }, [fetchMatrixData]);
+
+  const selectedCategoriesSet = useMemo(
+    () => new Set(selectedCategories),
+    [selectedCategories]
+  );
+
+  const visibleCategories = useMemo(
+    () => categories.filter((cat) => selectedCategoriesSet.has(cat)),
+    [categories, selectedCategoriesSet]
+  );
+
+  const filteredCategoryPills = useMemo(() => {
+    const q = categorySearch.trim().toLowerCase();
+    if (!q) return categories;
+    return categories.filter((cat) => cat.toLowerCase().includes(q));
+  }, [categories, categorySearch]);
+
+  // Overall count per category across doctors matching includeNone + doctorSearch (used for filter pill badges)
+  const categoryBadgeCounts = useMemo(() => {
+    const q = doctorSearch.trim().toLowerCase();
+    const totals = {};
+    for (const cat of categories) {
+      totals[cat] = 0;
+    }
+    for (const doc of doctors) {
+      if (!includeNone && doc.isNone) continue;
+      if (q && !String(doc.name || "").toLowerCase().includes(q)) continue;
+      for (const cat of categories) {
+        totals[cat] += doc.counts?.[cat] || 0;
+      }
+    }
+    return totals;
+  }, [doctors, categories, includeNone, doctorSearch]);
+
+  const totalEligibleDoctors = useMemo(() => {
+    return doctors.filter((doc) => includeNone || !doc.isNone).length;
+  }, [doctors, includeNone]);
+
+  const { filteredRows, hiddenZeroCount } = useMemo(() => {
+    const q = doctorSearch.trim().toLowerCase();
+    let zeroHidden = 0;
+
+    const computed = [];
+    for (const doc of doctors) {
+      if (!includeNone && doc.isNone) continue;
+      if (q && !String(doc.name || "").toLowerCase().includes(q)) continue;
+
+      const rowTotal = visibleCategories.reduce(
+        (sum, cat) => sum + (doc.counts?.[cat] || 0),
+        0
+      );
+
+      if (!showZeroDoctors && rowTotal === 0) {
+        zeroHidden++;
+        continue;
+      }
+
+      computed.push({
+        ...doc,
+        rowTotal,
+      });
+    }
+
+    computed.sort((a, b) => {
+      const dir = sortConfig.direction === "asc" ? 1 : -1;
+
+      if (sortConfig.key === "name") {
+        return String(a.name || "").localeCompare(String(b.name || "")) * dir;
+      }
+
+      if (sortConfig.key === "total") {
+        if (a.rowTotal !== b.rowTotal) {
+          return (a.rowTotal - b.rowTotal) * dir;
+        }
+        return String(a.name || "").localeCompare(String(b.name || ""));
+      }
+
+      const countA = a.counts?.[sortConfig.key] || 0;
+      const countB = b.counts?.[sortConfig.key] || 0;
+      if (countA !== countB) {
+        return (countA - countB) * dir;
+      }
+      if (a.rowTotal !== b.rowTotal) {
+        return b.rowTotal - a.rowTotal;
+      }
+      return String(a.name || "").localeCompare(String(b.name || ""));
+    });
+
+    return { filteredRows: computed, hiddenZeroCount: zeroHidden };
+  }, [
+    doctors,
+    visibleCategories,
+    doctorSearch,
+    includeNone,
+    showZeroDoctors,
+    sortConfig,
+  ]);
+
+  const { columnTotals, grandTotal } = useMemo(() => {
+    const colTotals = {};
+    for (const cat of visibleCategories) {
+      colTotals[cat] = 0;
+    }
+    let overall = 0;
+
+    for (const row of filteredRows) {
+      overall += row.rowTotal;
+      for (const cat of visibleCategories) {
+        colTotals[cat] += row.counts?.[cat] || 0;
+      }
+    }
+
+    return { columnTotals: colTotals, grandTotal: overall };
+  }, [filteredRows, visibleCategories]);
+
+  const handleToggleCategory = (categoryName) => {
+    setSelectedCategories((prev) => {
+      if (prev.includes(categoryName)) {
+        return prev.filter((item) => item !== categoryName);
+      }
+      return [...prev, categoryName];
+    });
+  };
+
+  const handleSelectAllCategories = () => {
+    setSelectedCategories(categories);
+  };
+
+  const handleClearAllCategories = () => {
+    setSelectedCategories([]);
+  };
+
+  const handleSort = (key) => {
+    setSortConfig((prev) => {
+      if (prev.key === key) {
+        return {
+          key,
+          direction: prev.direction === "desc" ? "asc" : "desc",
+        };
+      }
+      return {
+        key,
+        direction: key === "name" ? "asc" : "desc",
+      };
+    });
+  };
+
+  const renderSortIcon = (key) => {
+    if (sortConfig.key !== key) {
+      return <ArrowUpDown className="h-3.5 w-3.5 opacity-40 shrink-0" />;
+    }
+    return sortConfig.direction === "asc" ? (
+      <ArrowUp className="h-3.5 w-3.5 text-indigo-600 dark:text-amber-400 shrink-0" />
+    ) : (
+      <ArrowDown className="h-3.5 w-3.5 text-indigo-600 dark:text-amber-400 shrink-0" />
+    );
+  };
+
+  const applyPreset = (preset) => {
+    const now = new Date();
+    if (preset === "all") {
+      setStartDate("");
+      setEndDate("");
+    } else if (preset === "today") {
+      const todayStr = format(now, "yyyy-MM-dd");
+      setStartDate(todayStr);
+      setEndDate(todayStr);
+    } else if (preset === "thisMonth") {
+      setStartDate(format(startOfMonth(now), "yyyy-MM-dd"));
+      setEndDate(format(endOfMonth(now), "yyyy-MM-dd"));
+    } else if (preset === "lastMonth") {
+      const lastMonth = subMonths(now, 1);
+      setStartDate(format(startOfMonth(lastMonth), "yyyy-MM-dd"));
+      setEndDate(format(endOfMonth(lastMonth), "yyyy-MM-dd"));
+    }
+  };
+
+  const resetAllFilters = () => {
+    setStartDate("");
+    setEndDate("");
+    setDoctorSearch("");
+    setCategorySearch("");
+    setSelectedCategories(categories);
+    setShowZeroDoctors(false);
+    setIncludeNone(false);
+    setSortConfig({ key: "total", direction: "desc" });
+  };
+
+  const handleDownloadCSV = () => {
+    if (visibleCategories.length === 0) {
+      toast.warning("Please select at least one test category before downloading CSV.");
+      return;
+    }
+    if (filteredRows.length === 0) {
+      toast.warning("No matching doctor rows to export.");
+      return;
+    }
+
+    const headerRow = ["Sr No", "Doctor Name", ...visibleCategories, "Total Refers"].map(
+      csvSafe
+    );
+
+    const dataRows = filteredRows.map((row, idx) => {
+      const counts = visibleCategories.map((cat) => row.counts?.[cat] || 0);
+      return [idx + 1, row.name || "Unknown", ...counts, row.rowTotal].map(csvSafe);
+    });
+
+    const footerRow = [
+      "",
+      "Total",
+      ...visibleCategories.map((cat) => columnTotals[cat] || 0),
+      grandTotal,
+    ].map(csvSafe);
+
+    const csvLines = [
+      headerRow.join(","),
+      ...dataRows.map((r) => r.join(",")),
+      footerRow.join(","),
+    ];
+
+    // UTF-8 BOM ensures Excel opens names & headers cleanly
+    const csvContent = "\uFEFF" + csvLines.join("\r\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+
+    let fileName;
+    if (startDate && endDate) {
+      fileName = `Refer_Count_Matrix_${startDate}_to_${endDate}.csv`;
+    } else if (startDate) {
+      fileName = `Refer_Count_Matrix_From_${startDate}.csv`;
+    } else if (endDate) {
+      fileName = `Refer_Count_Matrix_Until_${endDate}.csv`;
+    } else {
+      fileName = `Refer_Count_Matrix_All_Time_${format(new Date(), "yyyy-MM-dd")}.csv`;
+    }
+
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    toast.success("CSV downloaded successfully!");
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-900 mt-16 py-8 px-4 sm:px-8 w-full max-w-full transition-colors">
+      <div className="w-full max-w-full space-y-6">
+        {/* Header Banner */}
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-200/80 dark:border-slate-700/80 shadow-xs transition-colors">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-amber-400 bg-indigo-50 dark:bg-amber-950/60 px-3 py-1 rounded-full border border-indigo-200/60 dark:border-amber-800/60">
+                Referral Analytics
+              </span>
+            </div>
+            <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight mt-2">
+              Doctor Refer Count Matrix
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              Referral counts by doctor across test categories (counts only) with category filter &amp; CSV export
+            </p>
+          </div>
+          <Button
+            onClick={handleDownloadCSV}
+            disabled={loading || visibleCategories.length === 0 || filteredRows.length === 0}
+            className="bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs px-5 py-2.5 shadow-md shadow-emerald-500/20 active:scale-95 flex items-center gap-2 disabled:opacity-50"
+          >
+            <Download className="h-4 w-4" />
+            Download CSV
+          </Button>
+        </div>
+
+        {/* KPI Summary Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 shadow-xs flex items-center justify-between">
+            <div>
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                Doctors Shown
+              </p>
+              <h3 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 mt-1">
+                {loading ? "..." : filteredRows.length}
+                <span className="text-xs font-semibold text-slate-400 dark:text-slate-500 ml-1.5">
+                  / {totalEligibleDoctors}
+                </span>
+              </h3>
+            </div>
+            <div className="h-12 w-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-amber-400 flex items-center justify-center border border-indigo-200/50 dark:border-indigo-800/50">
+              <Users className="h-6 w-6" />
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 shadow-xs flex items-center justify-between">
+            <div>
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                Selected Categories
+              </p>
+              <h3 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 mt-1">
+                {loading ? "..." : visibleCategories.length}
+                <span className="text-xs font-semibold text-slate-400 dark:text-slate-500 ml-1.5">
+                  / {categories.length}
+                </span>
+              </h3>
+            </div>
+            <div className="h-12 w-12 rounded-2xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center border border-purple-200/50 dark:border-purple-800/50">
+              <Tag className="h-6 w-6" />
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 shadow-xs flex items-center justify-between">
+            <div>
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                Total Referrals
+              </p>
+              <h3 className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-400 mt-1">
+                {loading ? "..." : grandTotal.toLocaleString("en-IN")}
+              </h3>
+            </div>
+            <div className="h-12 w-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center border border-emerald-200/50 dark:border-emerald-800/50">
+              <Activity className="h-6 w-6" />
+            </div>
+          </div>
+        </div>
+
+        {/* Filter Controls Card */}
+        <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200/80 dark:border-slate-700/80 p-6 shadow-sm space-y-6 transition-colors">
+          {/* Test Category Checkbox Filter */}
+          <div className="space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <CheckSquare className="h-4 w-4 text-indigo-600 dark:text-amber-400" />
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                  Filter by Test Categories ({visibleCategories.length} of {categories.length} selected)
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative w-full sm:w-56">
+                  <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Input
+                    type="text"
+                    placeholder="Filter category names..."
+                    value={categorySearch}
+                    onChange={(e) => setCategorySearch(e.target.value)}
+                    className="pl-8 h-8 text-xs bg-slate-50 dark:bg-slate-900/60 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-xl"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleSelectAllCategories}
+                  disabled={categories.length === 0 || visibleCategories.length === categories.length}
+                  className="h-8 text-xs rounded-xl border-slate-300 dark:border-slate-700 dark:text-slate-200"
+                >
+                  Select All
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleClearAllCategories}
+                  disabled={visibleCategories.length === 0}
+                  className="h-8 text-xs rounded-xl border-slate-300 dark:border-slate-700 dark:text-slate-200"
+                >
+                  Clear All
+                </Button>
+              </div>
+            </div>
+
+            {categories.length === 0 && !loading ? (
+              <p className="text-xs text-slate-400 dark:text-slate-500 italic">
+                No test categories found.
+              </p>
+            ) : filteredCategoryPills.length === 0 ? (
+              <p className="text-xs text-slate-400 dark:text-slate-500 italic">
+                No test categories match &ldquo;{categorySearch}&rdquo;.
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {filteredCategoryPills.map((cat) => {
+                  const isChecked = selectedCategoriesSet.has(cat);
+                  const catCount = categoryBadgeCounts[cat] || 0;
+                  return (
+                    <label
+                      key={cat}
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer select-none transition-all ${
+                        isChecked
+                          ? "bg-indigo-50 dark:bg-amber-950/50 text-indigo-700 dark:text-amber-300 border-indigo-300 dark:border-amber-700 shadow-xs"
+                          : "bg-slate-50 dark:bg-slate-900/60 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700/60"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => handleToggleCategory(cat)}
+                        className="rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500 h-3.5 w-3.5 cursor-pointer"
+                      />
+                      <span>{cat}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+                          isChecked
+                            ? "bg-indigo-100 dark:bg-amber-900/70 text-indigo-800 dark:text-amber-200"
+                            : "bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
+                        }`}
+                      >
+                        {catCount}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Date Range, Doctor Search & Options */}
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-700/80 grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
+            <div className="lg:col-span-2 space-y-1.5">
+              <Label
+                htmlFor="refer-from-date"
+                className="text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1"
+              >
+                <Calendar className="h-3.5 w-3.5" />
+                From Date
+              </Label>
+              <Input
+                id="refer-from-date"
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="bg-slate-50 dark:bg-slate-900/60 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-xs rounded-xl"
+              />
+            </div>
+
+            <div className="lg:col-span-2 space-y-1.5">
+              <Label
+                htmlFor="refer-to-date"
+                className="text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1"
+              >
+                <Calendar className="h-3.5 w-3.5" />
+                To Date
+              </Label>
+              <Input
+                id="refer-to-date"
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="bg-slate-50 dark:bg-slate-900/60 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-xs rounded-xl"
+              />
+            </div>
+
+            <div className="lg:col-span-4 flex flex-wrap items-center gap-1.5">
+              <Button
+                type="button"
+                variant={!startDate && !endDate ? "default" : "outline"}
+                size="sm"
+                onClick={() => applyPreset("all")}
+                className="text-xs rounded-xl h-9"
+              >
+                All Time
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => applyPreset("today")}
+                className="text-xs rounded-xl h-9 dark:border-slate-700 dark:text-slate-200"
+              >
+                Today
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => applyPreset("thisMonth")}
+                className="text-xs rounded-xl h-9 dark:border-slate-700 dark:text-slate-200"
+              >
+                This Month
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => applyPreset("lastMonth")}
+                className="text-xs rounded-xl h-9 dark:border-slate-700 dark:text-slate-200"
+              >
+                Last Month
+              </Button>
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="inline-flex items-center gap-1.5 px-3 h-9 bg-slate-100 dark:bg-slate-700 hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-semibold transition-all active:scale-95"
+              >
+                <RefreshCcw className="w-3.5 h-3.5 text-indigo-600 dark:text-amber-400" />
+                Reset
+              </button>
+            </div>
+
+            <div className="lg:col-span-4 space-y-1.5">
+              <Label
+                htmlFor="refer-doctor-search"
+                className="text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider"
+              >
+                Search Doctor
+              </Label>
+              <div className="relative">
+                <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Input
+                  id="refer-doctor-search"
+                  type="text"
+                  placeholder="Search doctor name..."
+                  value={doctorSearch}
+                  onChange={(e) => setDoctorSearch(e.target.value)}
+                  className="pl-9 bg-slate-50 dark:bg-slate-900/60 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 text-xs rounded-xl"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Display Toggles */}
+          <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
+            <div className="flex flex-wrap items-center gap-5">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={showZeroDoctors}
+                  onChange={(e) => setShowZeroDoctors(e.target.checked)}
+                  className="rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500 h-4 w-4 cursor-pointer"
+                />
+                <span>Show doctors with 0 referrals</span>
+              </label>
+
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeNone}
+                  onChange={(e) => setIncludeNone(e.target.checked)}
+                  className="rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500 h-4 w-4 cursor-pointer"
+                />
+                <span>Include &ldquo;None&rdquo; (Direct Cases)</span>
+              </label>
+            </div>
+
+            {!showZeroDoctors && hiddenZeroCount > 0 && (
+              <span className="text-xs text-slate-400 dark:text-slate-500 font-medium">
+                {hiddenZeroCount} doctor{hiddenZeroCount === 1 ? "" : "s"} with 0 referrals hidden
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Matrix Table Card */}
+        <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200/80 dark:border-slate-700/80 p-6 shadow-sm space-y-4 transition-colors">
+          {error ? (
+            <div className="text-center py-12 space-y-3">
+              <p className="text-sm font-semibold text-rose-600 dark:text-rose-400">
+                {error}
+              </p>
+              <Button variant="outline" size="sm" onClick={fetchMatrixData}>
+                Retry
+              </Button>
+            </div>
+          ) : loading ? (
+            <div className="text-center py-12 text-slate-500 dark:text-slate-400 text-sm font-medium">
+              Loading referral matrix...
+            </div>
+          ) : visibleCategories.length === 0 ? (
+            <div className="text-center py-12 space-y-3">
+              <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                No test categories selected. Select one or more categories above to display the matrix.
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleSelectAllCategories}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs"
+              >
+                Select All Categories
+              </Button>
+            </div>
+          ) : filteredRows.length === 0 ? (
+            <div className="text-center py-12 space-y-2">
+              <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                No doctor referrals found for the selected filters.
+              </p>
+              {!showZeroDoctors && hiddenZeroCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowZeroDoctors(true)}
+                  className="text-xs font-semibold text-indigo-600 dark:text-amber-400 hover:underline"
+                >
+                  Show {hiddenZeroCount} doctor{hiddenZeroCount === 1 ? "" : "s"} with 0 referrals
+                </button>
+              )}
+            </div>
+          ) : (
+            <TableScrollContainer>
+              <table className="w-full text-left border-collapse min-w-max">
+                <thead>
+                  <tr className="bg-slate-50/90 dark:bg-slate-900/80 border-b border-slate-200/80 dark:border-slate-700/80 text-slate-600 dark:text-slate-300 text-xs font-bold uppercase tracking-wider">
+                    <th className="py-3.5 px-4 w-14 text-center">#</th>
+                    <th
+                      onClick={() => handleSort("name")}
+                      className="py-3.5 px-4 sticky left-0 z-20 bg-slate-50 dark:bg-slate-900 border-r border-slate-200/70 dark:border-slate-700/70 cursor-pointer hover:text-indigo-600 dark:hover:text-amber-400 select-none min-w-[200px]"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span>Doctor Name</span>
+                        {renderSortIcon("name")}
+                      </div>
+                    </th>
+                    {visibleCategories.map((cat) => (
+                      <th
+                        key={cat}
+                        onClick={() => handleSort(cat)}
+                        className="py-3.5 px-4 text-center cursor-pointer hover:text-indigo-600 dark:hover:text-amber-400 select-none whitespace-nowrap"
+                      >
+                        <div className="inline-flex items-center justify-center gap-1.5">
+                          <span>{cat}</span>
+                          {renderSortIcon(cat)}
+                        </div>
+                      </th>
+                    ))}
+                    <th
+                      onClick={() => handleSort("total")}
+                      className="py-3.5 px-4 text-right cursor-pointer bg-indigo-50/70 dark:bg-amber-950/40 text-indigo-700 dark:text-amber-300 border-l border-indigo-200/60 dark:border-amber-800/50 select-none whitespace-nowrap"
+                    >
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        <span>Total Refers</span>
+                        {renderSortIcon("total")}
+                      </div>
+                    </th>
+                  </tr>
+                </thead>
+
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60 text-sm text-slate-700 dark:text-slate-200">
+                  {filteredRows.map((row, idx) => (
+                    <tr
+                      key={row._id}
+                      className="group hover:bg-slate-50/80 dark:hover:bg-slate-700/40 transition-colors"
+                    >
+                      <td className="py-3 px-4 text-center text-xs font-mono text-slate-400 dark:text-slate-500">
+                        {idx + 1}
+                      </td>
+                      <td className="py-3 px-4 sticky left-0 z-10 bg-white dark:bg-slate-800 group-hover:bg-slate-50 dark:group-hover:bg-slate-700/80 border-r border-slate-200/70 dark:border-slate-700/70 font-semibold text-slate-900 dark:text-white whitespace-nowrap transition-colors">
+                        <div className="flex items-center gap-2">
+                          <span>{row.name}</span>
+                          {row.isNone && (
+                            <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300">
+                              Direct
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      {visibleCategories.map((cat) => {
+                        const count = row.counts?.[cat] || 0;
+                        return (
+                          <td key={cat} className="py-3 px-4 text-center whitespace-nowrap">
+                            {count > 0 ? (
+                              <span className="inline-flex items-center justify-center min-w-[2rem] px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-bold text-xs border border-indigo-200/60 dark:border-indigo-800/60">
+                                {count}
+                              </span>
+                            ) : (
+                              <span className="text-slate-300 dark:text-slate-600 text-xs font-medium">
+                                0
+                              </span>
+                            )}
+                          </td>
+                        );
+                      })}
+
+                      <td className="py-3 px-4 text-right whitespace-nowrap bg-indigo-50/30 dark:bg-amber-950/20 border-l border-indigo-100 dark:border-amber-900/40">
+                        <span className="inline-flex items-center justify-center min-w-[2.5rem] px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-extrabold border border-emerald-200/70 dark:border-emerald-800/70 text-xs">
+                          {row.rowTotal}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+
+                <tfoot>
+                  <tr className="bg-slate-100/90 dark:bg-slate-900/90 border-t-2 border-slate-200 dark:border-slate-700 font-extrabold text-slate-900 dark:text-white">
+                    <td
+                      colSpan={2}
+                      className="py-3.5 px-4 sticky left-0 z-10 bg-slate-100 dark:bg-slate-900 border-r border-slate-200/70 dark:border-slate-700/70 text-xs uppercase tracking-wider text-slate-700 dark:text-slate-200"
+                    >
+                      Total Referrals ({filteredRows.length} Doctors)
+                    </td>
+                    {visibleCategories.map((cat) => (
+                      <td
+                        key={cat}
+                        className="py-3.5 px-4 text-center text-sm font-extrabold text-indigo-700 dark:text-amber-400 whitespace-nowrap"
+                      >
+                        {(columnTotals[cat] || 0).toLocaleString("en-IN")}
+                      </td>
+                    ))}
+                    <td className="py-3.5 px-4 text-right text-base font-black text-emerald-700 dark:text-emerald-400 bg-emerald-50/70 dark:bg-emerald-950/40 border-l border-emerald-200/70 dark:border-emerald-800/50 whitespace-nowrap">
+                      {grandTotal.toLocaleString("en-IN")}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </TableScrollContainer>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default ReferCount;

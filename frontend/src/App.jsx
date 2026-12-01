@@ -30,6 +30,7 @@ import AdminCollection from './components/admin/AdminCollection';
 import Unbilled from './components/patients/Unbilled';
 import Operator from './components/admin/Operator';
 import ChangePassword from './components/admin/ChangePassword';
+import ReferCount from './components/admin/ReferCount';
 import { ModalProvider } from './context/ModalContext';
 import { ThemeProvider } from './context/ThemeContext';
 import ScrollToTop from './components/ui/ScrollToTop';
@@ -120,6 +121,7 @@ function App() {
                 <Route path="addDoctor" element={<DoctorForm />} />
                 <Route path="doctorReport" element={<DoctorReport />} />
                 <Route path="monthlyReport" element={<MonthyReport />} />
+                <Route path="referCount" element={<ReferCount />} />
                 <Route path="category" element={<Category />} />
                 <Route path="addCategory" element={<CategoryForm />} />
                 <Route path="addSubcategory" element={<SubCategoryForm />} />
