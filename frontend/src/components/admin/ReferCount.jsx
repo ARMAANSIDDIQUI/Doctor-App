@@ -40,6 +40,7 @@ const csvSafe = (field) => {
 
 const ReferCount = () => {
   const [categories, setCategories] = useState([]);
+  const [deletedCategories, setDeletedCategories] = useState([]);
   const [doctors, setDoctors] = useState([]);
   const [excludedCategories, setExcludedCategories] = useState([]);
   const [categorySearch, setCategorySearch] = useState("");
@@ -74,11 +75,15 @@ const ReferCount = () => {
       const fetchedCategories = Array.isArray(response.data?.categories)
         ? response.data.categories
         : [];
+      const fetchedDeletedCategories = Array.isArray(response.data?.deletedCategories)
+        ? response.data.deletedCategories
+        : [];
       const fetchedDoctors = Array.isArray(response.data?.doctors)
         ? response.data.doctors
         : [];
 
       setCategories(fetchedCategories);
+      setDeletedCategories(fetchedDeletedCategories);
       setDoctors(fetchedDoctors);
     } catch (err) {
       console.error("Error fetching refer count matrix:", err);
@@ -94,6 +99,11 @@ const ReferCount = () => {
   useEffect(() => {
     fetchMatrixData();
   }, [fetchMatrixData]);
+
+  const deletedCategoriesSet = useMemo(
+    () => new Set(deletedCategories),
+    [deletedCategories]
+  );
 
   const excludedCategoriesSet = useMemo(
     () => new Set(excludedCategories),
@@ -318,7 +328,10 @@ const ReferCount = () => {
       return;
     }
 
-    const headerRow = ["Sr No", "Doctor Name", ...visibleCategories, "Total Refers"].map(
+    const csvCategoryHeaders = visibleCategories.map((cat) =>
+      deletedCategoriesSet.has(cat) ? `${cat} (Deleted)` : cat
+    );
+    const headerRow = ["Sr No", "Doctor Name", ...csvCategoryHeaders, "Total Refers"].map(
       csvSafe
     );
 
@@ -509,10 +522,12 @@ const ReferCount = () => {
               <div className="flex flex-wrap gap-2">
                 {filteredCategoryPills.map((cat) => {
                   const isChecked = !excludedCategoriesSet.has(cat);
+                  const isDeleted = deletedCategoriesSet.has(cat);
                   const catCount = categoryBadgeCounts[cat] || 0;
                   return (
                     <label
                       key={cat}
+                      title={isDeleted ? "Category deleted (showing historical referrals)" : undefined}
                       className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer select-none transition-all ${
                         isChecked
                           ? "bg-indigo-50 dark:bg-amber-950/50 text-indigo-700 dark:text-amber-300 border-indigo-300 dark:border-amber-700 shadow-xs"
@@ -526,6 +541,11 @@ const ReferCount = () => {
                         className="rounded border-slate-300 dark:border-slate-600 text-indigo-600 focus:ring-indigo-500 h-3.5 w-3.5 cursor-pointer"
                       />
                       <span>{cat}</span>
+                      {isDeleted && (
+                        <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/70">
+                          Deleted
+                        </span>
+                      )}
                       <span
                         className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
                           isChecked
@@ -737,18 +757,27 @@ const ReferCount = () => {
                         {renderSortIcon("name")}
                       </div>
                     </th>
-                    {visibleCategories.map((cat) => (
-                      <th
-                        key={cat}
-                        onClick={() => handleSort(cat)}
-                        className="py-3.5 px-4 text-center cursor-pointer hover:text-indigo-600 dark:hover:text-amber-400 select-none whitespace-nowrap"
-                      >
-                        <div className="inline-flex items-center justify-center gap-1.5">
-                          <span>{cat}</span>
-                          {renderSortIcon(cat)}
-                        </div>
-                      </th>
-                    ))}
+                    {visibleCategories.map((cat) => {
+                      const isDeleted = deletedCategoriesSet.has(cat);
+                      return (
+                        <th
+                          key={cat}
+                          onClick={() => handleSort(cat)}
+                          title={isDeleted ? "Category deleted (showing historical referrals)" : undefined}
+                          className="py-3.5 px-4 text-center cursor-pointer hover:text-indigo-600 dark:hover:text-amber-400 select-none whitespace-nowrap"
+                        >
+                          <div className="inline-flex items-center justify-center gap-1.5">
+                            <span>{cat}</span>
+                            {isDeleted && (
+                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase bg-rose-100 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/70">
+                                Deleted
+                              </span>
+                            )}
+                            {renderSortIcon(cat)}
+                          </div>
+                        </th>
+                      );
+                    })}
                     <th
                       onClick={() => handleSort("total")}
                       className="py-3.5 px-4 text-right cursor-pointer bg-indigo-50/70 dark:bg-amber-950/40 text-indigo-700 dark:text-amber-300 border-l border-indigo-200/60 dark:border-amber-800/50 select-none whitespace-nowrap"

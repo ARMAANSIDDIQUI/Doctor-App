@@ -658,9 +658,12 @@ const getReferCountMatrix = async (req, res) => {
             return canonicalCategoryByLower.get(lower);
         };
 
+        const activeCategoryLowerSet = new Set();
+
         for (const cat of allCategories) {
             const trimmed = String(cat?.name || '').trim();
             if (trimmed) {
+                activeCategoryLowerSet.add(trimmed.toLowerCase());
                 registerCategory(trimmed);
             }
         }
@@ -753,9 +756,14 @@ const getReferCountMatrix = async (req, res) => {
             return String(a.name || '').localeCompare(String(b.name || ''));
         });
 
+        const deletedCategories = finalCategories.filter(
+            (cat) => !activeCategoryLowerSet.has(cat.toLowerCase())
+        );
+
         res.status(200).json({
             success: true,
             categories: finalCategories,
+            deletedCategories,
             doctors,
         });
     } catch (error) {
