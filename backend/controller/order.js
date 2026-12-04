@@ -18,11 +18,13 @@ const dateOperationQueues = new Map();
 const withDateLock = (dateKey, taskFn) => {
     const previous = dateOperationQueues.get(dateKey) || Promise.resolve();
     const current = previous.then(taskFn, taskFn);
-    const tail = current.finally(() => {
-        if (dateOperationQueues.get(dateKey) === tail) {
-            dateOperationQueues.delete(dateKey);
-        }
-    });
+    const tail = current
+        .catch(() => {})
+        .finally(() => {
+            if (dateOperationQueues.get(dateKey) === tail) {
+                dateOperationQueues.delete(dateKey);
+            }
+        });
     dateOperationQueues.set(dateKey, tail);
     return current;
 };
@@ -165,7 +167,17 @@ const PlaceOrder = async (req, res) => {
                 cash,
             });
 
-            return newOrder.save();
+            try {
+                return await newOrder.save();
+            } catch (saveError) {
+                await Counter.findOneAndUpdate(
+                    { date: todayString, count: { $gt: 0 } },
+                    { $inc: { count: -1 } }
+                ).catch((rollbackError) => {
+                    console.error('Error rolling back daily counter:', rollbackError);
+                });
+                throw saveError;
+            }
         });
 
         // --- STEP 3: UPDATE COMMISSION (Only after order save succeeds & NOT 'None' Doctor) ---

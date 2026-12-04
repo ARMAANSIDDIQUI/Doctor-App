@@ -310,13 +310,29 @@ function getDetailedRow(order, categories, currentSerialNo) {
         csvSafe(order.placedBy || "N/A"),
     ];
 
+    const orderCatLower = String(order.category || "").trim().toLowerCase();
+    let matchedKnownCategory = false;
+
     for (const category of categories) {
-        if (order.category === category.name) {
+        const catLower = String(category.name || "").trim().toLowerCase();
+        if (orderCatLower && orderCatLower === catLower) {
             row.push(csvSafe(order.subcategory || "N/A"));
+            matchedKnownCategory = true;
         } else {
             row.push("");
         }
     }
+
+    // Unknown column for orders whose category was deleted or unrecognized
+    row.push(
+        matchedKnownCategory
+            ? ""
+            : csvSafe(
+                order.category
+                    ? `${order.category}: ${order.subcategory || "N/A"}`
+                    : (order.subcategory || "N/A")
+            )
+    );
 
     row.push(
         order.discount || 0,
@@ -374,7 +390,7 @@ self.onmessage = async (event) => {
             fileName = "Detailed_Report.csv";
             const headers = [
                 "Serial No", "Date", "Patient Name", "Doctor Name", "Doctor Mobile",
-                "Doctor Address", "Placed By", ...categories.map(c => c.name),
+                "Doctor Address", "Placed By", ...categories.map(c => c.name), "Unknown",
                 "Discount", "Final Payment", "Referral Fee", "Total Commission"
             ];
             fileContent += headers.join(',') + '\n';

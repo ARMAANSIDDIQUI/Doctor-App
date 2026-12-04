@@ -139,6 +139,11 @@ const MonthlyReport = () => {
         }, {}));
     }, [paginatedOrders]);
 
+    const categoryNameSet = useMemo(
+        () => new Set(categories.map((c) => String(c.name || "").trim().toLowerCase())),
+        [categories]
+    );
+
     // Filter calculation uses the SLOW debounced state
     const filteredDoctors = useMemo(() => {
         return doctors.filter((doctor) =>
@@ -559,6 +564,7 @@ const MonthlyReport = () => {
                                     {category.name}
                                 </th>
                             ))}
+                            <th className="py-3.5 px-4">Unknown</th>
                             <th className="py-3.5 px-4">Discount</th>
                             <th className="py-3.5 px-4">Final Payment</th>
                             <th className="py-3.5 px-4">Referral Fee</th>
@@ -568,11 +574,14 @@ const MonthlyReport = () => {
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60 text-sm text-slate-700 dark:text-slate-200">
                         {ordersLoading ? (
                             <tr>
-                                <td colSpan={11 + categories.length} className="text-center py-8 text-slate-400 dark:text-slate-500 font-medium">Loading reports...</td>
+                                <td colSpan={12 + categories.length} className="text-center py-8 text-slate-400 dark:text-slate-500 font-medium">Loading reports...</td>
                             </tr>
                         ) : groupedData.length > 0 ? (
                             groupedData.flatMap((group) =>
-                                group.orders.map((order) => (
+                                group.orders.map((order) => {
+                                    const orderCatNormalized = String(order.category || "").trim().toLowerCase();
+                                    const isUnknownCategory = !orderCatNormalized || !categoryNameSet.has(orderCatNormalized);
+                                    return (
                                     <tr key={order._id} className="hover:bg-slate-50/80 dark:hover:bg-slate-700/40 transition-colors">
                                         <td className="py-3.5 px-4 font-mono font-bold text-slate-900 dark:text-white">{order.serialNo}</td>
                                         <td className="py-3.5 px-4 text-xs text-slate-500 dark:text-slate-400">{formatDateDDMMYYYY(order.createdAt)}</td>
@@ -583,13 +592,20 @@ const MonthlyReport = () => {
                                         <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300 text-xs">{order.placedBy || "N/A"}</td>
                                         {categories.map((category) => (
                                             <td key={category._id} className="py-3.5 px-4">
-                                                {order.category === category.name ? (
+                                                {orderCatNormalized && orderCatNormalized === String(category.name || "").trim().toLowerCase() ? (
                                                     <span className="bg-indigo-50 dark:bg-amber-950/60 text-indigo-700 dark:text-amber-400 font-semibold text-xs px-2.5 py-1 rounded-full border border-indigo-200/60 dark:border-amber-800/60">
                                                         {order.subcategory || "N/A"}
                                                     </span>
                                                 ) : ""}
                                             </td>
                                         ))}
+                                        <td className="py-3.5 px-4">
+                                            {isUnknownCategory ? (
+                                                <span className="bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 font-semibold text-xs px-2.5 py-1 rounded-full border border-amber-200/70 dark:border-amber-800/60 whitespace-nowrap">
+                                                    {order.category ? `${order.category}: ${order.subcategory || "N/A"}` : (order.subcategory || "N/A")}
+                                                </span>
+                                            ) : ""}
+                                        </td>
                                          <td className="py-3.5 px-4 whitespace-nowrap">
                                              {order.discount ? (
                                                  <span className="inline-block px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 font-bold border border-rose-200/60 dark:border-rose-800/80 text-xs shadow-xs">
@@ -615,11 +631,12 @@ const MonthlyReport = () => {
                                              </span>
                                          </td>
                                     </tr>
-                                ))
+                                    );
+                                })
                             )
                         ) : (
                             <tr>
-                                <td colSpan={11 + categories.length} className="text-center py-10 text-slate-400 dark:text-slate-500 text-sm font-medium">No orders found for selected criteria</td>
+                                <td colSpan={12 + categories.length} className="text-center py-10 text-slate-400 dark:text-slate-500 text-sm font-medium">No orders found for selected criteria</td>
                             </tr>
                         )}
                     </tbody>

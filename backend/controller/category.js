@@ -1,4 +1,9 @@
 const Category = require('../Model/Category');
+const SubCategory = require('../Model/SubCategory');
+const Order = require('../Model/Order');
+const Unbilled = require('../Model/Unbilled');
+
+const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Add Category
 const AddCategory = async (req, res) => {
@@ -30,22 +35,46 @@ const AddCategory = async (req, res) => {
   }
 };
 
-// Update Category
+// Update Category (cascades rename to SubCategory, Order, and Unbilled)
 const UpdateCategory = async (req, res) => {
   try {
-    const { id } = req.params; // Get category ID from request params
-    const { name } = req.body;
+    const { id } = req.params;
+    const trimmedName = String(req.body?.name || '').trim();
 
-    const updatedCategory = await Category.findByIdAndUpdate(
-      id,
-      { name:name },
-      { new: true, runValidators: true }
-    );
+    if (!trimmedName) {
+      return res.status(400).json({
+        message: "Category name is required",
+      });
+    }
 
-    if (!updatedCategory) {
+    const existingCategory = await Category.findById(id);
+    if (!existingCategory) {
       return res.status(404).json({
         message: "Category not found",
       });
+    }
+
+    const duplicateCategory = await Category.findOne({
+      _id: { $ne: id },
+      name: new RegExp(`^\\s*${escapeRegex(trimmedName)}\\s*$`, 'i'),
+    });
+    if (duplicateCategory) {
+      return res.status(400).json({
+        message: "This name is already present",
+      });
+    }
+
+    const oldName = String(existingCategory.name || '').trim();
+    existingCategory.name = trimmedName;
+    const updatedCategory = await existingCategory.save();
+
+    if (oldName && oldName !== trimmedName) {
+      const oldNameRegex = new RegExp(`^\\s*${escapeRegex(oldName)}\\s*$`, 'i');
+      await Promise.all([
+        SubCategory.updateMany({ category: oldNameRegex }, { $set: { category: trimmedName } }),
+        Order.updateMany({ category: oldNameRegex }, { $set: { category: trimmedName } }),
+        Unbilled.updateMany({ category: oldNameRegex }, { $set: { category: trimmedName } }),
+      ]);
     }
 
     res.status(200).json({

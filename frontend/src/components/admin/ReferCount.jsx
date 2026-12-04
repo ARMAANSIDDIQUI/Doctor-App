@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import api from "@/common/axios";
 import {
   formatDateDDMMYYYY,
@@ -41,7 +41,7 @@ const csvSafe = (field) => {
 const ReferCount = () => {
   const [categories, setCategories] = useState([]);
   const [doctors, setDoctors] = useState([]);
-  const [selectedCategories, setSelectedCategories] = useState([]);
+  const [excludedCategories, setExcludedCategories] = useState([]);
   const [categorySearch, setCategorySearch] = useState("");
   const [doctorSearch, setDoctorSearch] = useState("");
   const [startDate, setStartDate] = useState("");
@@ -54,7 +54,6 @@ const ReferCount = () => {
   const [hoveredDoctor, setHoveredDoctor] = useState(null);
   const [pinnedDoctor, setPinnedDoctor] = useState(null);
 
-  const hasInitializedCategoriesRef = useRef(false);
   const isInvalidDateRange = Boolean(startDate && endDate && startDate > endDate);
 
   const fetchMatrixData = useCallback(async () => {
@@ -81,17 +80,6 @@ const ReferCount = () => {
 
       setCategories(fetchedCategories);
       setDoctors(fetchedDoctors);
-
-      setSelectedCategories((prevSelected) => {
-        if (!hasInitializedCategoriesRef.current) {
-          if (fetchedCategories.length > 0) {
-            hasInitializedCategoriesRef.current = true;
-          }
-          return fetchedCategories;
-        }
-        const fetchedSet = new Set(fetchedCategories);
-        return prevSelected.filter((cat) => fetchedSet.has(cat));
-      });
     } catch (err) {
       console.error("Error fetching refer count matrix:", err);
       const message =
@@ -107,14 +95,14 @@ const ReferCount = () => {
     fetchMatrixData();
   }, [fetchMatrixData]);
 
-  const selectedCategoriesSet = useMemo(
-    () => new Set(selectedCategories),
-    [selectedCategories]
+  const excludedCategoriesSet = useMemo(
+    () => new Set(excludedCategories),
+    [excludedCategories]
   );
 
   const visibleCategories = useMemo(
-    () => categories.filter((cat) => selectedCategoriesSet.has(cat)),
-    [categories, selectedCategoriesSet]
+    () => categories.filter((cat) => !excludedCategoriesSet.has(cat)),
+    [categories, excludedCategoriesSet]
   );
 
   const filteredCategoryPills = useMemo(() => {
@@ -222,7 +210,7 @@ const ReferCount = () => {
   }, [filteredRows, visibleCategories]);
 
   const handleToggleCategory = (categoryName) => {
-    setSelectedCategories((prev) => {
+    setExcludedCategories((prev) => {
       if (prev.includes(categoryName)) {
         return prev.filter((item) => item !== categoryName);
       }
@@ -231,11 +219,11 @@ const ReferCount = () => {
   };
 
   const handleSelectAllCategories = () => {
-    setSelectedCategories(categories);
+    setExcludedCategories([]);
   };
 
   const handleClearAllCategories = () => {
-    setSelectedCategories([]);
+    setExcludedCategories(categories);
   };
 
   const handleSort = (key) => {
@@ -314,7 +302,7 @@ const ReferCount = () => {
     setEndDate("");
     setDoctorSearch("");
     setCategorySearch("");
-    setSelectedCategories(categories);
+    setExcludedCategories([]);
     setShowZeroDoctors(false);
     setIncludeNone(false);
     setSortConfig({ key: "total", direction: "desc" });
@@ -520,7 +508,7 @@ const ReferCount = () => {
             ) : (
               <div className="flex flex-wrap gap-2">
                 {filteredCategoryPills.map((cat) => {
-                  const isChecked = selectedCategoriesSet.has(cat);
+                  const isChecked = !excludedCategoriesSet.has(cat);
                   const catCount = categoryBadgeCounts[cat] || 0;
                   return (
                     <label
