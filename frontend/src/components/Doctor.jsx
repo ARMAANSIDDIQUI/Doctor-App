@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { fetchDoctors } from "../store/doctor";
 import api from '@/common/axios';
-import { ShieldAlert, Trash2, X } from 'lucide-react'; // Added icons
+import { ShieldAlert, Trash2, ArrowUp, ArrowDown } from 'lucide-react'; // Added icons
 import TableScrollContainer from "@/components/ui/TableScrollContainer";
 
 const Doctor = () => {
@@ -12,6 +12,11 @@ const Doctor = () => {
   const { doctors } = useSelector((state) => state.doctors);
   const [filteredDoctors, setFilteredDoctors] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
+  const [sortOrder, setSortOrder] = useState("asc");
+
+  const toggleNameSort = () => {
+    setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"));
+  };
 
   // --- State for Modal and Messaging ---
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -61,17 +66,22 @@ const Doctor = () => {
 
   useEffect(() => {
     if (doctors) {
-      setFilteredDoctors(
-        // The API at GET /doctors already filters out "None" by default,
-        // so we don't need to filter it again on the frontend.
-        doctors.filter((doctor) =>
-            `${doctor.name} ${doctor.phoneNo}`
-              .toLowerCase()
-              .includes(searchTerm.toLowerCase())
-          )
-      );
+      const dir = sortOrder === "asc" ? 1 : -1;
+      const filtered = doctors
+        .filter((doctor) =>
+          `${doctor.name} ${doctor.phoneNo}`
+            .toLowerCase()
+            .includes(searchTerm.toLowerCase())
+        )
+        .slice()
+        .sort((a, b) => {
+          const aName = String(a?.name || "").trim();
+          const bName = String(b?.name || "").trim();
+          return aName.localeCompare(bName, undefined, { sensitivity: "base", numeric: true }) * dir;
+        });
+      setFilteredDoctors(filtered);
     }
-  }, [searchTerm, doctors]);
+  }, [searchTerm, doctors, sortOrder]);
 
   return (
     <div className="min-h-screen bg-slate-50 mt-16 pb-12 w-full max-w-full">
@@ -103,18 +113,38 @@ const Doctor = () => {
       {/* Main Content */}
       <div className="w-full max-w-full mx-auto px-4 sm:px-8 py-6">
         {/* Search Bar */}
-        <div className="flex justify-between items-center mb-6">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-6">
           <div className="text-sm font-semibold text-slate-700">
             Total Doctors: <span className="text-indigo-600 font-bold">{filteredDoctors.length}</span>
           </div>
-          <div className="relative w-full sm:w-72">
-            <input
-              type="text"
-              placeholder="Search by name or phone..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-4 pr-4 py-2.5 bg-white border border-slate-300 rounded-xl shadow-xs text-slate-800 text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all"
-            />
+          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={toggleNameSort}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl shadow-xs text-slate-700 text-xs font-semibold transition-all active:scale-95"
+              title="Toggle alphabetical order by doctor name"
+            >
+              {sortOrder === "asc" ? (
+                <>
+                  <ArrowUp className="h-3.5 w-3.5 text-indigo-600" />
+                  <span>Name: A → Z</span>
+                </>
+              ) : (
+                <>
+                  <ArrowDown className="h-3.5 w-3.5 text-indigo-600" />
+                  <span>Name: Z → A</span>
+                </>
+              )}
+            </button>
+            <div className="relative w-full sm:w-72">
+              <input
+                type="text"
+                placeholder="Search by name or phone..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full pl-4 pr-4 py-2.5 bg-white border border-slate-300 rounded-xl shadow-xs text-slate-800 text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all"
+              />
+            </div>
           </div>
         </div>
 
@@ -124,7 +154,19 @@ const Doctor = () => {
             <table className="w-full text-left border-collapse min-w-max">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200/80 text-slate-600 text-xs font-bold uppercase tracking-wider">
-                  <th className="py-3.5 px-6">Name</th>
+                  <th
+                    onClick={toggleNameSort}
+                    className="py-3.5 px-6 cursor-pointer hover:text-indigo-600 select-none"
+                  >
+                    <div className="inline-flex items-center gap-1.5">
+                      <span>Name</span>
+                      {sortOrder === "asc" ? (
+                        <ArrowUp className="h-3.5 w-3.5 text-indigo-600" />
+                      ) : (
+                        <ArrowDown className="h-3.5 w-3.5 text-indigo-600" />
+                      )}
+                    </div>
+                  </th>
                   <th className="py-3.5 px-6">Phone Number</th>
                   <th className="py-3.5 px-6">Address</th>
                   <th className="py-3.5 px-6 text-right">Actions</th>

@@ -49,7 +49,7 @@ const ReferCount = () => {
   const [endDate, setEndDate] = useState("");
   const [showZeroDoctors, setShowZeroDoctors] = useState(false);
   const [includeNone, setIncludeNone] = useState(false);
-  const [sortConfig, setSortConfig] = useState({ key: "total", direction: "desc" });
+  const [sortConfig, setSortConfig] = useState({ key: "name", direction: "asc" });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [hoveredDoctor, setHoveredDoctor] = useState(null);
@@ -167,18 +167,24 @@ const ReferCount = () => {
       });
     }
 
+    const compareDoctorNames = (a, b) =>
+      String(a.name || "").trim().localeCompare(String(b.name || "").trim(), undefined, {
+        sensitivity: "base",
+        numeric: true,
+      });
+
     computed.sort((a, b) => {
       const dir = sortConfig.direction === "asc" ? 1 : -1;
 
       if (sortConfig.key === "name") {
-        return String(a.name || "").localeCompare(String(b.name || "")) * dir;
+        return compareDoctorNames(a, b) * dir;
       }
 
       if (sortConfig.key === "total") {
         if (a.rowTotal !== b.rowTotal) {
           return (a.rowTotal - b.rowTotal) * dir;
         }
-        return String(a.name || "").localeCompare(String(b.name || ""));
+        return compareDoctorNames(a, b);
       }
 
       const countA = a.counts?.[sortConfig.key] || 0;
@@ -189,7 +195,7 @@ const ReferCount = () => {
       if (a.rowTotal !== b.rowTotal) {
         return b.rowTotal - a.rowTotal;
       }
-      return String(a.name || "").localeCompare(String(b.name || ""));
+      return compareDoctorNames(a, b);
     });
 
     return { filteredRows: computed, hiddenZeroCount: zeroHidden };
@@ -315,7 +321,7 @@ const ReferCount = () => {
     setExcludedCategories([]);
     setShowZeroDoctors(false);
     setIncludeNone(false);
-    setSortConfig({ key: "total", direction: "desc" });
+    setSortConfig({ key: "name", direction: "asc" });
   };
 
   const handleDownloadCSV = () => {
@@ -690,11 +696,57 @@ const ReferCount = () => {
               </label>
             </div>
 
-            {!showZeroDoctors && hiddenZeroCount > 0 && (
-              <span className="text-xs text-slate-400 dark:text-slate-500 font-medium">
-                {hiddenZeroCount} doctor{hiddenZeroCount === 1 ? "" : "s"} with 0 referrals hidden
-              </span>
-            )}
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleSort("name")}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all active:scale-95 ${
+                    sortConfig.key === "name"
+                      ? "bg-indigo-50 dark:bg-amber-950/60 text-indigo-700 dark:text-amber-300 border-indigo-300 dark:border-amber-700 shadow-xs"
+                      : "bg-slate-50 dark:bg-slate-900/60 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700"
+                  }`}
+                >
+                  {sortConfig.key === "name" && sortConfig.direction === "desc" ? (
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {sortConfig.key === "name" && sortConfig.direction === "desc"
+                      ? "Name: Z → A"
+                      : "Name: A → Z"}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSort("total")}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all active:scale-95 ${
+                    sortConfig.key === "total"
+                      ? "bg-indigo-50 dark:bg-amber-950/60 text-indigo-700 dark:text-amber-300 border-indigo-300 dark:border-amber-700 shadow-xs"
+                      : "bg-slate-50 dark:bg-slate-900/60 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700"
+                  }`}
+                >
+                  {sortConfig.key === "total" && sortConfig.direction === "asc" ? (
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {sortConfig.key === "total" && sortConfig.direction === "asc"
+                      ? "Total: Low → High"
+                      : "Total: High → Low"}
+                  </span>
+                </button>
+              </div>
+
+              {!showZeroDoctors && hiddenZeroCount > 0 && (
+                <span className="text-xs text-slate-400 dark:text-slate-500 font-medium">
+                  {hiddenZeroCount} doctor{hiddenZeroCount === 1 ? "" : "s"} with 0 referrals hidden
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
