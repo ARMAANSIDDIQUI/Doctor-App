@@ -23,6 +23,7 @@ import { useNavigate } from "react-router-dom";
 import PrintReportModal from "./PrintReportModal";
 import { useModal } from "../context/ModalContext";
 import TableScrollContainer from "@/components/ui/TableScrollContainer";
+import Loader from "@/components/ui/Loader";
 
 const AdminOrdersPage = () => {
   const { showAlert, showConfirm } = useModal();
@@ -56,6 +57,7 @@ const AdminOrdersPage = () => {
 
   const [selectedOrders, setSelectedOrders] = useState([]);
   const [selectAll, setSelectAll] = useState(false);
+  const [isDeletingSelected, setIsDeletingSelected] = useState(false);
 
   const totalPages = Math.max(1, Math.ceil(totalOrders / ordersPerPage));
 
@@ -196,6 +198,7 @@ const AdminOrdersPage = () => {
       type: 'danger'
     });
     if (confirmed) {
+      setIsDeletingSelected(true);
       try {
         for (const orderId of selectedOrders) {
           await api.delete(`/orders/${orderId}`);
@@ -210,6 +213,8 @@ const AdminOrdersPage = () => {
       } catch (error) {
         console.error("Error deleting selected orders:", error);
         showAlert({ title: 'Error', message: 'Something went wrong while deleting selected orders.', type: 'danger' });
+      } finally {
+        setIsDeletingSelected(false);
       }
     }
   };
@@ -266,10 +271,15 @@ const AdminOrdersPage = () => {
           {selectedOrders.length > 0 && (
             <Button
               variant="destructive"
+              disabled={isDeletingSelected}
               className="text-xs font-semibold shadow-md"
               onClick={handleDeleteSelected}
             >
-              Delete Selected ({selectedOrders.length})
+              {isDeletingSelected ? (
+                <Loader variant="inline" size="sm" light message="Deleting selected..." />
+              ) : (
+                `Delete Selected (${selectedOrders.length})`
+              )}
             </Button>
           )}
         </div>
@@ -405,8 +415,8 @@ const AdminOrdersPage = () => {
               <tbody className="divide-y divide-slate-100 text-sm text-slate-700">
                 {ordersLoading ? (
                   <tr>
-                    <td colSpan="9" className="text-center py-8 text-slate-400 font-medium">
-                      Loading order records...
+                    <td colSpan="9">
+                      <Loader message="Loading order records..." />
                     </td>
                   </tr>
                 ) : paginatedOrders.length > 0 ? (

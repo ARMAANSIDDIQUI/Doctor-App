@@ -5,6 +5,7 @@ import { fetchTotalDoctorsCount } from "../../store/doctor/index.js";
 import { fetchTotalPatientsCount } from "../../store/patient/index.js";
 import { fetchTotalOrdersCount } from "../../store/order/index.js";
 import { UserCheck, Users, Receipt, FileText, Tag, ArrowRight, LayoutGrid } from 'lucide-react';
+import Loader from '@/components/ui/Loader';
 
 const AdminDashBoard = () => {
   const dispatch = useDispatch();
@@ -61,7 +62,7 @@ const AdminDashBoard = () => {
             <div className="space-y-1">
               <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Registered Doctors</p>
               <h3 className="text-3xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
-                {doctorsLoading ? "..." : totalDoctors}
+                {doctorsLoading ? <Loader variant="inline" size="sm" message="Loading..." className="text-sm" /> : totalDoctors}
               </h3>
             </div>
             <div className="h-14 w-14 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-amber-400 flex items-center justify-center border border-indigo-200/50 dark:border-indigo-800/50">
@@ -73,7 +74,7 @@ const AdminDashBoard = () => {
             <div className="space-y-1">
               <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Total Patients</p>
               <h3 className="text-3xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
-                {patientsLoading ? "..." : totalPatients}
+                {patientsLoading ? <Loader variant="inline" size="sm" message="Loading..." className="text-sm" /> : totalPatients}
               </h3>
             </div>
             <div className="h-14 w-14 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center border border-emerald-200/50 dark:border-emerald-800/50">
@@ -85,7 +86,7 @@ const AdminDashBoard = () => {
             <div className="space-y-1">
               <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Total Orders & Cases</p>
               <h3 className="text-3xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
-                {ordersLoading ? "..." : totalOrders}
+                {ordersLoading ? <Loader variant="inline" size="sm" message="Loading..." className="text-sm" /> : totalOrders}
               </h3>
             </div>
             <div className="h-14 w-14 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-200/50 dark:border-blue-800/50">

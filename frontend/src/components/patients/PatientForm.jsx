@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/popover"
 import AddDoctorModal from "./AddDoctor";
 import api from "@/common/axios";
+import Loader from "@/components/ui/Loader";
 
 const PatientForm = () => {
     const dispatch = useDispatch();
@@ -57,6 +58,8 @@ const PatientForm = () => {
  
   const location = useLocation();
   const [filteredSubcategories, setFilteredSubcategories] = useState([]);
+  const [loadingSubcategories, setLoadingSubcategories] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [formData, setFormData] = useState({
     phoneNo: "",
     name: "",
@@ -135,6 +138,7 @@ const PatientForm = () => {
         return;
       }
  
+      setLoadingSubcategories(true);
       try {
         const response = await api.get(
           `/subcategory?category=${formData.category}`
@@ -142,6 +146,8 @@ const PatientForm = () => {
         setFilteredSubcategories(response.data.subcategories); // Update with actual key from API response
       } catch (error) {
         console.error('Error fetching subcategories:', error);
+      } finally {
+        setLoadingSubcategories(false);
       }
     };
  
@@ -213,6 +219,7 @@ const PatientForm = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
  
     const operatorName = localStorage.getItem('operatorName'); // Get operator name
  
@@ -258,6 +265,7 @@ const PatientForm = () => {
       }
     }
 
+    setSubmitting(true);
     try {
       let orderData = {
         ...formData,
@@ -311,6 +319,8 @@ const PatientForm = () => {
     } catch (error) {
       console.error("Error submitting form:", error);
       toast.error("Error creating order");
+    } finally {
+      setSubmitting(false);
     }
   };
   
@@ -689,11 +699,13 @@ const PatientForm = () => {
       className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 flex justify-between items-center"
     >
       <span className="text-left">
-        {formData.subcategory
-          ? filteredSubcategories.find(
-              (subcategory) => subcategory.name === formData.subcategory
-            )?.name
-          : "Select Subcategory..."}
+        {loadingSubcategories
+          ? "Loading subcategories..."
+          : formData.subcategory
+            ? filteredSubcategories.find(
+                (subcategory) => subcategory.name === formData.subcategory
+              )?.name
+            : "Select Subcategory..."}
       </span>
       <ChevronsUpDown className="opacity-50" />
     </Button>
@@ -711,7 +723,11 @@ const PatientForm = () => {
         />
       </div>
       <CommandList>
-        {filteredSubcategoriesNew.length === 0 ? (
+        {loadingSubcategories ? (
+          <div className="py-4 text-center">
+            <Loader variant="inline" size="sm" message="Loading subcategories..." className="text-xs" />
+          </div>
+        ) : filteredSubcategoriesNew.length === 0 ? (
           <CommandEmpty>No subcategory found.</CommandEmpty>
         ) : (
           <CommandGroup>
@@ -892,9 +908,10 @@ const PatientForm = () => {
  
           <button
             type="submit"
-            className="w-full py-3.5 px-4 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-bold text-sm rounded-xl shadow-md shadow-indigo-500/25 transition-all active:scale-98 cursor-pointer mt-4"
+            disabled={submitting}
+            className="w-full py-3.5 px-4 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-bold text-sm rounded-xl shadow-md shadow-indigo-500/25 transition-all active:scale-98 cursor-pointer mt-4 disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            Complete Registration & Place Order
+            {submitting ? <Loader variant="inline" size="sm" light message="Placing order..." /> : "Complete Registration & Place Order"}
           </button>
         </form>
       </div>

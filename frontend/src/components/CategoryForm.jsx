@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import api from '@/common/axios';
 import { useModal } from '../context/ModalContext';
 import { Tag, Edit3, Trash2, Plus, CheckCircle2 } from 'lucide-react';
+import Loader from '@/components/ui/Loader';
 
 const CategoryForm = () => {
   const { showConfirm } = useModal();
@@ -9,13 +10,18 @@ const CategoryForm = () => {
   const [message, setMessage] = useState('');
   const [categories, setCategories] = useState([]);
   const [editingCategory, setEditingCategory] = useState(null);
+  const [loadingCategories, setLoadingCategories] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
 
   const fetchCategories = async () => {
+    setLoadingCategories(true);
     try {
       const response = await api.get('/categories');
       setCategories(response.data.categories || []);
     } catch (error) {
       console.error('Error fetching categories:', error);
+    } finally {
+      setLoadingCategories(false);
     }
   };
 
@@ -30,6 +36,8 @@ const CategoryForm = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
     try {
       if (editingCategory) {
         const response = await api.put(`/category/${editingCategory._id}`, formData);
@@ -45,7 +53,9 @@ const CategoryForm = () => {
       setTimeout(() => setMessage(''), 3000);
     } catch (error) {
       console.error('Error submitting form:', error);
-      setMessage('An error occurred while processing the request.');
+      setMessage(error.response?.data?.message || 'An error occurred while processing the request.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -119,9 +129,21 @@ const CategoryForm = () => {
               <div className="flex gap-2 pt-2">
                 <button
                   type="submit"
-                  className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-sm shadow-sm transition-all active:scale-95"
+                  disabled={submitting}
+                  className="w-full py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-sm shadow-sm transition-all active:scale-95 disabled:opacity-60"
                 >
-                  {editingCategory ? 'Update Category' : 'Add Category'}
+                  {submitting ? (
+                    <Loader
+                      variant="inline"
+                      size="sm"
+                      light
+                      message={editingCategory ? 'Updating...' : 'Adding...'}
+                    />
+                  ) : editingCategory ? (
+                    'Update Category'
+                  ) : (
+                    'Add Category'
+                  )}
                 </button>
                 {editingCategory && (
                   <button
@@ -145,7 +167,9 @@ const CategoryForm = () => {
               </span>
             </div>
 
-            {categories.length > 0 ? (
+            {loadingCategories ? (
+              <Loader message="Loading categories..." />
+            ) : categories.length > 0 ? (
               <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
                 {categories.map((category) => (
                   <div

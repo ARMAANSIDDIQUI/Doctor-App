@@ -3,6 +3,7 @@ import { useDispatch, useSelector } from "react-redux";
 import { fetchOrdersWithFilters } from "../../store/order"; 
 import { getISTTodayInput, getISTTodayDisplay } from "@/lib/dateUtils";
 import { Banknote, CreditCard, Wallet, Calendar, ArrowUpRight } from 'lucide-react';
+import Loader from '@/components/ui/Loader';
 
 const Collections = () => {
   const dispatch = useDispatch();
@@ -61,16 +62,7 @@ const Collections = () => {
   }, [paginatedOrders]);
 
   if (ordersLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-900 mt-16 transition-colors">
-        <div className="flex items-center gap-3 bg-white dark:bg-slate-800 px-6 py-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-md">
-          <div className="h-5 w-5 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
-          <span className="text-slate-700 dark:text-slate-200 font-semibold text-sm">
-            Fetching daily collection metrics...
-          </span>
-        </div>
-      </div>
-    );
+    return <Loader variant="page" message="Fetching daily collection metrics..." />;
   }
 
   return (

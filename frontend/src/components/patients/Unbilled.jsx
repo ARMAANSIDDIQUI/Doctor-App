@@ -19,6 +19,7 @@ import api from '@/common/axios';
 import { formatDateDDMMYYYY } from "@/lib/dateUtils";
 import { useModal } from "../../context/ModalContext";
 import TableScrollContainer from "@/components/ui/TableScrollContainer";
+import Loader from "@/components/ui/Loader";
 
 const Unbilled = () => {
   const { showConfirm } = useModal();
@@ -284,7 +285,9 @@ const Unbilled = () => {
               <tbody className="divide-y divide-slate-100 text-sm text-slate-700">
                 {loading ? (
                   <tr>
-                    <td colSpan="9" className="text-center py-8 text-slate-400 font-medium">Loading unbilled orders...</td>
+                    <td colSpan="9">
+                      <Loader message="Loading unbilled orders..." />
+                    </td>
                   </tr>
                 ) : filteredOrders.length > 0 ? (
                   filteredOrders.map(order => {

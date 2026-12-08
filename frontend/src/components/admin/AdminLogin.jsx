@@ -3,6 +3,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { loginAdmin, isTokenValid } from '../../store/auth';
 import { useNavigate, Link } from 'react-router-dom';
 import { Shield, User, Lock, ArrowRight, ArrowLeft, Eye, EyeOff } from 'lucide-react';
+import Loader from '@/components/ui/Loader';
 
 const AdminLogin = () => {
   const [username, setUsername] = useState('');
@@ -95,7 +96,7 @@ const AdminLogin = () => {
             className="w-full mt-2 flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 dark:bg-amber-600 dark:hover:bg-amber-700 text-white font-medium text-sm shadow-md hover:shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             {loading ? (
-              <div className="h-5 w-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+              <Loader variant="inline" size="sm" light message="Signing in..." />
             ) : (
               <>
                 <span>Sign In as Admin</span>

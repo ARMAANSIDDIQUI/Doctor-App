@@ -6,6 +6,7 @@ import { DateRangePicker } from "react-date-range";
 import "react-date-range/dist/styles.css";
 import "react-date-range/dist/theme/default.css";
 import { Banknote, CreditCard, Wallet, Calendar, Filter } from 'lucide-react';
+import Loader from "@/components/ui/Loader";
 
 const AdminCollection = () => {
   const dispatch = useDispatch();
@@ -74,13 +75,7 @@ const AdminCollection = () => {
   }, [paginatedOrders]);
 
   if (ordersLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 mt-16">
-        <div className="text-center text-slate-500 font-semibold text-sm">
-          Loading revenue collections...
-        </div>
-      </div>
-    );
+    return <Loader variant="page" message="Loading revenue collections..." />;
   }
 
   return (

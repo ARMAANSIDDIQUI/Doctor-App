@@ -3,6 +3,7 @@ import { useSelector, useDispatch } from 'react-redux';
 import { setPhoneNo, fetchPatients, setIsNewEntry } from '../../store/patient';
 import { useNavigate } from 'react-router-dom';
 import { Phone, Search, AlertCircle, ArrowRight } from 'lucide-react';
+import Loader from '@/components/ui/Loader';
 
 const Patient = () => {
   const dispatch = useDispatch();
@@ -117,7 +118,9 @@ const Patient = () => {
                 disabled={loading}
                 className="absolute right-2 top-2 bottom-2 px-5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-semibold text-sm rounded-xl shadow-md shadow-indigo-500/20 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all flex items-center gap-1.5 disabled:opacity-50"
               >
-                {loading ? 'Searching...' : (
+                {loading ? (
+                  <Loader variant="inline" size="sm" light message="Searching..." />
+                ) : (
                   <>
                     <span>Search</span>
                     <Search className="h-4 w-4" />

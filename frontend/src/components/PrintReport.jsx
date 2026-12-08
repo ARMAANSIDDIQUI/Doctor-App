@@ -9,6 +9,7 @@ import { PDFDocument, rgb } from 'pdf-lib';
 import { StandardFonts } from 'pdf-lib';
 import { useModal } from '../context/ModalContext';
 import { formatDateDDMMYYYY } from '@/lib/dateUtils';
+import Loader from '@/components/ui/Loader';
 
 const PrintReport = () => {
     const { showAlert } = useModal();
@@ -274,9 +275,10 @@ const PrintReport = () => {
 
             <button
                 onClick={generatePdf}
-                className="w-full mt-6 py-3 px-6 bg-green-500 text-white rounded-lg text-lg hover:bg-green-600 transition-all duration-300"
+                disabled={loading}
+                className="w-full mt-6 py-3 px-6 bg-green-500 text-white rounded-lg text-lg hover:bg-green-600 transition-all duration-300 disabled:opacity-60"
             >
-                {loading ? 'Generating PDF...' : 'Generate PDF'}
+                {loading ? <Loader variant="inline" size="sm" light message="Generating PDF..." /> : 'Generate PDF'}
             </button>
 
             {editOrderData && (

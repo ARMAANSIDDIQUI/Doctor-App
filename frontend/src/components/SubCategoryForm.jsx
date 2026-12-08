@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import api from '@/common/axios';
 import { useModal } from '../context/ModalContext';
 import { Layers, CheckCircle2, Trash2 } from 'lucide-react';
+import Loader from '@/components/ui/Loader';
 
 const SubCategoryForm = () => {
   const { showConfirm } = useModal();
@@ -13,6 +14,9 @@ const SubCategoryForm = () => {
   });
   const [categories, setCategories] = useState([]);
   const [subCategories, setSubCategories] = useState([]);
+  const [loadingSubCategories, setLoadingSubCategories] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const [message, setMessage] = useState('');
   const [editingSubCategory, setEditingSubCategory] = useState(null);
   const [filteredSubCategories, setFilteredSubCategories] = useState([]);
@@ -57,6 +61,7 @@ const SubCategoryForm = () => {
   };
 
   const fetchSubCategories = async () => {
+    setLoadingSubCategories(true);
     try {
       const response = await api.get('/subcategories');
       const subCategoriesData = response.data.Subcategories || [];
@@ -64,6 +69,8 @@ const SubCategoryForm = () => {
       setFilteredSubCategories(subCategoriesData);
     } catch (error) {
       console.error('Error fetching subcategories:', error);
+    } finally {
+      setLoadingSubCategories(false);
     }
   };
 
@@ -85,6 +92,8 @@ const SubCategoryForm = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
     try {
       let response;
       if (editingSubCategory) {
@@ -107,11 +116,15 @@ const SubCategoryForm = () => {
     } catch (error) {
       console.error(error);
       setMessage('An error occurred while processing the subcategory.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleUpdateSubCategory = async (e) => {
     e.preventDefault();
+    if (updating) return;
+    setUpdating(true);
     try {
       // Find the category name based on the ID selected in the modal
       const categoryToUpdate = categories.find(
@@ -134,6 +147,8 @@ const SubCategoryForm = () => {
     } catch (error) {
       console.error(error);
       setMessage('An error occurred while updating the subcategory.');
+    } finally {
+      setUpdating(false);
     }
   };
 
@@ -270,9 +285,10 @@ const SubCategoryForm = () => {
 
               <button
                 type="submit"
-                className="w-full mt-2 py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-sm shadow-sm transition-all active:scale-95"
+                disabled={submitting}
+                className="w-full mt-2 py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-sm shadow-sm transition-all active:scale-95 disabled:opacity-60"
               >
-                Add Subcategory
+                {submitting ? <Loader variant="inline" size="sm" light message="Adding subcategory..." /> : 'Add Subcategory'}
               </button>
             </form>
           </div>
@@ -292,7 +308,9 @@ const SubCategoryForm = () => {
               </div>
             </div>
 
-            {filteredSubCategories.length > 0 ? (
+            {loadingSubCategories ? (
+              <Loader message="Loading subcategories..." />
+            ) : filteredSubCategories.length > 0 ? (
               <div className="overflow-x-auto border border-slate-100 rounded-xl">
                 <table className="w-full text-left border-collapse">
                   <thead>
@@ -405,9 +423,10 @@ const SubCategoryForm = () => {
                 </button>
                 <button
                   type="submit"
-                  className="bg-blue-600 text-white py-2 px-4 rounded-lg"
+                  disabled={updating}
+                  className="bg-blue-600 text-white py-2 px-4 rounded-lg disabled:opacity-60"
                 >
-                  Update
+                  {updating ? <Loader variant="inline" size="sm" light message="Updating..." /> : 'Update'}
                 </button>
               </div>
             </form>

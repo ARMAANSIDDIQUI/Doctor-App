@@ -3,10 +3,14 @@ import { toast } from "react-toastify";
 import api from "@/common/axios";
 import { useModal } from "../../context/ModalContext";
 import { Users, UserPlus, KeyRound, Trash2, X, Lock, User, Eye, EyeOff } from 'lucide-react';
+import Loader from '@/components/ui/Loader';
 
 const Operator = () => {
   const { showConfirm } = useModal();
   const [operators, setOperators] = useState([]);
+  const [loadingOperators, setLoadingOperators] = useState(true);
+  const [addingOperator, setAddingOperator] = useState(false);
+  const [updatingPassword, setUpdatingPassword] = useState(false);
   const [newOperator, setNewOperator] = useState({ username: "", password: "" });
   const [isAddingOperator, setIsAddingOperator] = useState(false);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
@@ -20,16 +24,21 @@ const Operator = () => {
   }, []);
 
   const fetchOperators = async () => {
+    setLoadingOperators(true);
     try {
       const response = await api.get("/operators");
       setOperators(response.data);
     } catch (error) {
       toast.error("Failed to fetch operators");
+    } finally {
+      setLoadingOperators(false);
     }
   };
 
   const handleAddOperator = async (e) => {
     e.preventDefault();
+    if (addingOperator) return;
+    setAddingOperator(true);
     try {
       await api.post("/operators", newOperator);
       toast.success("Operator added successfully");
@@ -38,6 +47,8 @@ const Operator = () => {
       fetchOperators();
     } catch (error) {
       toast.error(error.response?.data?.message || "Failed to add operator");
+    } finally {
+      setAddingOperator(false);
     }
   };
 
@@ -59,6 +70,8 @@ const Operator = () => {
 
   const handleChangePassword = async (e) => {
     e.preventDefault();
+    if (updatingPassword) return;
+    setUpdatingPassword(true);
     try {
       await api.put(`/operators/${selectedOperator._id}/password`, { newPassword });
       toast.success("Password changed successfully");
@@ -67,6 +80,8 @@ const Operator = () => {
       setNewPassword("");
     } catch (error) {
       toast.error("Failed to change password");
+    } finally {
+      setUpdatingPassword(false);
     }
   };
 
@@ -106,7 +121,20 @@ const Operator = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm text-slate-700">
-                {operators.map((operator) => (
+                {loadingOperators ? (
+                  <tr>
+                    <td colSpan="2">
+                      <Loader message="Loading operator accounts..." />
+                    </td>
+                  </tr>
+                ) : operators.length === 0 ? (
+                  <tr>
+                    <td colSpan="2" className="text-center py-10 text-slate-400 text-sm font-medium">
+                      No operator accounts found.
+                    </td>
+                  </tr>
+                ) : (
+                  operators.map((operator) => (
                   <tr key={operator._id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="py-4 px-6 font-semibold text-slate-900 flex items-center gap-3">
                       <div className="h-9 w-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold text-sm">
@@ -134,7 +162,8 @@ const Operator = () => {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -215,9 +244,10 @@ const Operator = () => {
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-xs shadow-md transition-all active:scale-95"
+                    disabled={addingOperator}
+                    className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-xs shadow-md transition-all active:scale-95 disabled:opacity-60"
                   >
-                    Create Operator
+                    {addingOperator ? <Loader variant="inline" size="sm" light message="Creating..." /> : "Create Operator"}
                   </button>
                 </div>
               </form>
@@ -284,9 +314,10 @@ const Operator = () => {
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-xl text-xs shadow-md transition-all active:scale-95"
+                    disabled={updatingPassword}
+                    className="px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-xl text-xs shadow-md transition-all active:scale-95 disabled:opacity-60"
                   >
-                    Update Password
+                    {updatingPassword ? <Loader variant="inline" size="sm" light message="Updating password..." /> : "Update Password"}
                   </button>
                 </div>
               </form>

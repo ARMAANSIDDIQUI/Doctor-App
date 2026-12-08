@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import api from '@/common/axios';
 import { UserCheck, User, Phone, MapPin, ArrowLeft, CheckCircle2, AlertTriangle } from 'lucide-react';
+import Loader from '@/components/ui/Loader';
 
 const DoctorForm = () => {
   const location = useLocation();
@@ -14,6 +15,7 @@ const DoctorForm = () => {
   });
 
   const [message, setMessage] = useState({ text: '', type: '' });
+  const [submitting, setSubmitting] = useState(false);
   const doctorId = location.state?._id;
 
   useEffect(() => {
@@ -29,6 +31,7 @@ const DoctorForm = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setMessage({ text: '', type: '' });
 
     if (formData.name.trim().toLowerCase() === 'none') {
@@ -36,6 +39,7 @@ const DoctorForm = () => {
       return;
     }
 
+    setSubmitting(true);
     try {
       let response;
       if (doctorId) {
@@ -53,6 +57,8 @@ const DoctorForm = () => {
       console.error(error);
       const errorMessage = error.response?.data?.message || 'An error occurred while processing the request.';
       setMessage({ text: errorMessage, type: 'error' });
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -148,9 +154,21 @@ const DoctorForm = () => {
 
             <button
               type="submit"
-              className="w-full mt-4 py-3 px-4 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-semibold rounded-xl text-sm shadow-md shadow-indigo-500/20 transition-all active:scale-95"
+              disabled={submitting}
+              className="w-full mt-4 py-3 px-4 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-semibold rounded-xl text-sm shadow-md shadow-indigo-500/20 transition-all active:scale-95 disabled:opacity-60"
             >
-              {doctorId ? 'Update Profile' : 'Save Doctor Profile'}
+              {submitting ? (
+                <Loader
+                  variant="inline"
+                  size="sm"
+                  light
+                  message={doctorId ? 'Updating profile...' : 'Saving doctor profile...'}
+                />
+              ) : doctorId ? (
+                'Update Profile'
+              ) : (
+                'Save Doctor Profile'
+              )}
             </button>
           </form>
         </div>

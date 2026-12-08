@@ -35,6 +35,7 @@ import {
     PopoverTrigger,
 } from "@/components/ui/popover";
 import TableScrollContainer from "@/components/ui/TableScrollContainer";
+import Loader from "@/components/ui/Loader";
 
 const MonthlyReport = () => {
     const { showAlert } = useModal();
@@ -528,7 +529,7 @@ const MonthlyReport = () => {
                         variant="default"
                         className="text-xs font-semibold shadow-xs"
                     >
-                        {isDownloading ? 'Downloading...' : 'Download Report'}
+                        {isDownloading ? <Loader variant="inline" size="sm" light message="Preparing CSV..." /> : 'Download Report'}
                     </Button>
                     <Button
                         onClick={() => handleDownload('detailed')}
@@ -536,7 +537,7 @@ const MonthlyReport = () => {
                         variant="success"
                         className="text-xs font-semibold shadow-xs"
                     >
-                        {isDownloading ? 'Downloading...' : 'Download Detailed'}
+                        {isDownloading ? <Loader variant="inline" size="sm" light message="Preparing CSV..." /> : 'Download Detailed'}
                     </Button>
                 </div>
             </div>
@@ -574,7 +575,9 @@ const MonthlyReport = () => {
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60 text-sm text-slate-700 dark:text-slate-200">
                         {ordersLoading ? (
                             <tr>
-                                <td colSpan={12 + categories.length} className="text-center py-8 text-slate-400 dark:text-slate-500 font-medium">Loading reports...</td>
+                                <td colSpan={12 + categories.length}>
+                                    <Loader message="Loading monthly reports..." />
+                                </td>
                             </tr>
                         ) : groupedData.length > 0 ? (
                             groupedData.flatMap((group) =>

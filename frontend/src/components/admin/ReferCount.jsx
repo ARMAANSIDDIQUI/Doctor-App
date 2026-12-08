@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import ISTDateInput from "@/components/ui/ISTDateInput";
 import TableScrollContainer from "@/components/ui/TableScrollContainer";
+import Loader from "@/components/ui/Loader";
 import {
   Download,
   Search,
@@ -427,10 +428,14 @@ const ReferCount = () => {
                 Doctors Shown
               </p>
               <h3 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 mt-1">
-                {loading ? "..." : filteredRows.length}
-                <span className="text-xs font-semibold text-slate-400 dark:text-slate-500 ml-1.5">
-                  / {totalEligibleDoctors}
-                </span>
+                {loading ? <Loader variant="inline" size="sm" message="Loading..." className="text-xs" /> : (
+                  <>
+                    {filteredRows.length}
+                    <span className="text-xs font-semibold text-slate-400 dark:text-slate-500 ml-1.5">
+                      / {totalEligibleDoctors}
+                    </span>
+                  </>
+                )}
               </h3>
             </div>
             <div className="h-12 w-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-amber-400 flex items-center justify-center border border-indigo-200/50 dark:border-indigo-800/50">
@@ -444,10 +449,14 @@ const ReferCount = () => {
                 Selected Categories
               </p>
               <h3 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 mt-1">
-                {loading ? "..." : visibleCategories.length}
-                <span className="text-xs font-semibold text-slate-400 dark:text-slate-500 ml-1.5">
-                  / {categories.length}
-                </span>
+                {loading ? <Loader variant="inline" size="sm" message="Loading..." className="text-xs" /> : (
+                  <>
+                    {visibleCategories.length}
+                    <span className="text-xs font-semibold text-slate-400 dark:text-slate-500 ml-1.5">
+                      / {categories.length}
+                    </span>
+                  </>
+                )}
               </h3>
             </div>
             <div className="h-12 w-12 rounded-2xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center border border-purple-200/50 dark:border-purple-800/50">
@@ -461,7 +470,7 @@ const ReferCount = () => {
                 Total Referrals
               </p>
               <h3 className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-400 mt-1">
-                {loading ? "..." : grandTotal.toLocaleString("en-IN")}
+                {loading ? <Loader variant="inline" size="sm" message="Loading..." className="text-xs" /> : grandTotal.toLocaleString("en-IN")}
               </h3>
             </div>
             <div className="h-12 w-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center border border-emerald-200/50 dark:border-emerald-800/50">
@@ -762,9 +771,7 @@ const ReferCount = () => {
               </Button>
             </div>
           ) : loading ? (
-            <div className="text-center py-12 text-slate-500 dark:text-slate-400 text-sm font-medium">
-              Loading referral matrix...
-            </div>
+            <Loader message="Loading referral count matrix..." className="py-12" />
           ) : visibleCategories.length === 0 ? (
             <div className="text-center py-12 space-y-3">
               <p className="text-sm font-medium text-slate-500 dark:text-slate-400">

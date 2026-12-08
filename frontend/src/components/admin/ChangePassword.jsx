@@ -3,6 +3,7 @@ import { toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { adminApi } from '@/common/axios';
 import { KeyRound, Lock, ShieldCheck, ArrowRight, Eye, EyeOff } from 'lucide-react';
+import Loader from '@/components/ui/Loader';
 
 const ChangePassword = () => {
   const [passwords, setPasswords] = useState({
@@ -11,6 +12,7 @@ const ChangePassword = () => {
   });
   const [showNew, setShowNew] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   const handleChange = (e) => {
     setPasswords({
@@ -21,12 +23,14 @@ const ChangePassword = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
 
     if (passwords.newPassword !== passwords.confirmPassword) {
       toast.error("New passwords don't match!");
       return;
     }
 
+    setSubmitting(true);
     try {
       const token = localStorage.getItem('token');
       const response = await adminApi.put(
@@ -50,6 +54,8 @@ const ChangePassword = () => {
       }
     } catch (error) {
       toast.error(error.response?.data?.message || 'Failed to change password');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -121,10 +127,17 @@ const ChangePassword = () => {
 
           <button
             type="submit"
-            className="w-full mt-4 py-3.5 px-4 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-semibold rounded-xl text-sm shadow-md shadow-indigo-500/20 transition-all active:scale-95 flex items-center justify-center gap-2"
+            disabled={submitting}
+            className="w-full mt-4 py-3.5 px-4 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-semibold rounded-xl text-sm shadow-md shadow-indigo-500/20 transition-all active:scale-95 flex items-center justify-center gap-2 disabled:opacity-60"
           >
-            Update Password
-            <ArrowRight className="h-4 w-4" />
+            {submitting ? (
+              <Loader variant="inline" size="sm" light message="Updating password..." />
+            ) : (
+              <>
+                Update Password
+                <ArrowRight className="h-4 w-4" />
+              </>
+            )}
           </button>
         </form>
       </div>

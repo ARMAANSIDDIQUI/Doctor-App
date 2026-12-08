@@ -5,14 +5,16 @@ import { fetchDoctors } from "../store/doctor";
 import api from '@/common/axios';
 import { ShieldAlert, Trash2, ArrowUp, ArrowDown } from 'lucide-react'; // Added icons
 import TableScrollContainer from "@/components/ui/TableScrollContainer";
+import Loader from "@/components/ui/Loader";
 
 const Doctor = () => {
   const navigate = useNavigate();
   const dispatch = useDispatch();
-  const { doctors } = useSelector((state) => state.doctors);
+  const { doctors, loading } = useSelector((state) => state.doctors);
   const [filteredDoctors, setFilteredDoctors] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [sortOrder, setSortOrder] = useState("asc");
+  const [deleting, setDeleting] = useState(false);
 
   const toggleNameSort = () => {
     setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"));
@@ -46,7 +48,8 @@ const Doctor = () => {
 
   // 2. Runs the actual delete logic
   const confirmDelete = async () => {
-    if (!doctorToDelete) return;
+    if (!doctorToDelete || deleting) return;
+    setDeleting(true);
 
     try {
       await api.delete(`/doctor/${doctorToDelete._id}`);
@@ -56,6 +59,7 @@ const Doctor = () => {
       console.error("Error deleting doctor:", error);
       setMessage({ text: "An error occurred while deleting the doctor.", isError: true });
     } finally {
+      setDeleting(false);
       // Close modal and reset
       setIsModalOpen(false);
       setDoctorToDelete(null);
@@ -173,7 +177,13 @@ const Doctor = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm text-slate-700">
-                {filteredDoctors && filteredDoctors.length > 0 ? (
+                {loading ? (
+                  <tr>
+                    <td colSpan="4">
+                      <Loader message="Loading doctors..." />
+                    </td>
+                  </tr>
+                ) : filteredDoctors && filteredDoctors.length > 0 ? (
                   filteredDoctors.map((doctor) => (
                     <tr key={doctor._id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-4 px-6 font-semibold text-slate-900 whitespace-nowrap">{doctor.name}</td>
@@ -233,14 +243,16 @@ const Doctor = () => {
             <div className="mt-5 sm:mt-4 sm:flex sm:flex-row-reverse gap-3">
               <button
                 type="button"
-                className="w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-red-600 text-base font-medium text-white hover:bg-red-700 sm:w-auto sm:text-sm"
+                disabled={deleting}
+                className="w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-red-600 text-base font-medium text-white hover:bg-red-700 disabled:opacity-60 sm:w-auto sm:text-sm"
                 onClick={confirmDelete}
               >
-                Delete
+                {deleting ? <Loader variant="inline" size="sm" light message="Deleting..." /> : "Delete"}
               </button>
               <button
                 type="button"
-                className="w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 sm:mt-0 sm:w-auto sm:text-sm"
+                disabled={deleting}
+                className="w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60 sm:mt-0 sm:w-auto sm:text-sm"
                 onClick={() => setIsModalOpen(false)}
               >
                 Cancel

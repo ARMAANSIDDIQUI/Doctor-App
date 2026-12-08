@@ -3,6 +3,7 @@ import { Navigate, useLocation } from "react-router-dom";
 import { useDispatch } from "react-redux";
 import api from "@/common/axios";
 import { logout, isTokenValid } from "@/store/auth";
+import Loader from "@/components/ui/Loader";
 
 function CheckAuth({ children }) {
   const location = useLocation();
@@ -63,12 +64,7 @@ function CheckAuth({ children }) {
 
   // Show a loading indicator while the auth check is in progress
   if (loading) {
-    // console.log("Auth status loading...");
-    return (
-      <div className="flex justify-center items-center mt-64">
-        <div className="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
-      </div>
-    );
+    return <Loader variant="page" message="Verifying admin session..." />;
   }
   
 

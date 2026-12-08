@@ -12,10 +12,13 @@ import { formatDateDDMMYYYY, formatDateInputIST } from "@/lib/dateUtils";
 import api from "@/common/axios";
 import { useModal } from "../context/ModalContext";
 import TableScrollContainer from "@/components/ui/TableScrollContainer";
+import Loader from "@/components/ui/Loader";
 
 const DoctorReport = () => {
   const { showAlert } = useModal();
   const [doctors, setDoctors] = useState([]);
+  const [loadingDoctors, setLoadingDoctors] = useState(true);
+  const [loadingReport, setLoadingReport] = useState(false);
   const [doctorDiscount, setDoctorDiscount] = useState();
   const [selectedDoctor, setSelectedDoctor] = useState(null);
   const [dateRange, setDateRange] = useState([
@@ -31,11 +34,14 @@ const DoctorReport = () => {
 
   useEffect(() => {
     const fetchDoctors = async () => {
+      setLoadingDoctors(true);
       try {
         const response = await api.get("/doctors");
         setDoctors(response.data.doctors || []);
       } catch (error) {
         console.error("Error fetching doctors:", error);
+      } finally {
+        setLoadingDoctors(false);
       }
     };
     fetchDoctors();
@@ -59,6 +65,8 @@ const DoctorReport = () => {
     }
 
     const { startDate, endDate } = dateRange[0];
+    setLoadingReport(true);
+    setShowTable(true);
 
     try {
       const reportResponse = await api.get(`/patientsReport`, {
@@ -76,13 +84,14 @@ const DoctorReport = () => {
       const doctorData = doctorResponse.data;
 
       setDoctorDiscount(doctorData.doctor.discount || 0);
-      setShowTable(true);
       window.scrollTo({
         top: window.scrollY + 200,
         behavior: "smooth",
       });
     } catch (error) {
       console.error("Error fetching patients or doctor data:", error);
+    } finally {
+      setLoadingReport(false);
     }
   };
 
@@ -119,7 +128,7 @@ const DoctorReport = () => {
               </Label>
               <Select onValueChange={setSelectedDoctor}>
                 <SelectTrigger id="doctor" className="rounded-xl border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 text-slate-900 dark:text-slate-100">
-                  <SelectValue placeholder="Select a doctor profile..." />
+                  <SelectValue placeholder={loadingDoctors ? "Loading doctors..." : "Select a doctor profile..."} />
                 </SelectTrigger>
                 <SelectContent className="rounded-xl border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">
                   <Input
@@ -129,12 +138,20 @@ const DoctorReport = () => {
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="border-slate-200 dark:border-slate-700 mb-2 rounded-lg bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100"
                   />
-                  <SelectItem value="0">None (Direct Cases)</SelectItem>
-                  {filteredDoctors.map((doctor) => (
-                    <SelectItem key={doctor._id} value={doctor._id}>
-                      {doctor.name}
-                    </SelectItem>
-                  ))}
+                  {loadingDoctors ? (
+                    <div className="py-3 px-2">
+                      <Loader variant="inline" size="sm" message="Loading doctors..." className="text-xs" />
+                    </div>
+                  ) : (
+                    <>
+                      <SelectItem value="0">None (Direct Cases)</SelectItem>
+                      {filteredDoctors.map((doctor) => (
+                        <SelectItem key={doctor._id} value={doctor._id}>
+                          {doctor.name}
+                        </SelectItem>
+                      ))}
+                    </>
+                  )}
                 </SelectContent>
               </Select>
             </div>
@@ -156,9 +173,14 @@ const DoctorReport = () => {
           <div className="flex justify-end pt-2">
             <Button
               onClick={handleSubmit}
-              className="bg-indigo-600 hover:bg-indigo-700 dark:bg-amber-600 dark:hover:bg-amber-700 text-white font-semibold rounded-xl text-sm px-6 py-2.5 shadow-md shadow-indigo-500/20 dark:shadow-amber-500/20 active:scale-95"
+              disabled={loadingReport}
+              className="bg-indigo-600 hover:bg-indigo-700 dark:bg-amber-600 dark:hover:bg-amber-700 text-white font-semibold rounded-xl text-sm px-6 py-2.5 shadow-md shadow-indigo-500/20 dark:shadow-amber-500/20 active:scale-95 disabled:opacity-60"
             >
-              Generate Statement Report
+              {loadingReport ? (
+                <Loader variant="inline" size="sm" light message="Generating statement..." />
+              ) : (
+                "Generate Statement Report"
+              )}
             </Button>
           </div>
         </div>
@@ -173,7 +195,9 @@ const DoctorReport = () => {
               </span>
             </div>
 
-            {patients.length > 0 ? (
+            {loadingReport ? (
+              <Loader message="Loading doctor referral statement..." />
+            ) : patients.length > 0 ? (
               <TableScrollContainer>
                 <table className="w-full text-left border-collapse min-w-max">
                   <thead>
