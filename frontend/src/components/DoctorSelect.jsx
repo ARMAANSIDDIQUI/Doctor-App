@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { sortDoctorsAscending } from "@/store/doctor";
 
 const DoctorSelect = ({ doctors, formData, handleInputChange }) => {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -6,8 +7,10 @@ const DoctorSelect = ({ doctors, formData, handleInputChange }) => {
   const [selectedDoctor, setSelectedDoctor] = useState(formData.referredBy || "");
 
   // Filter logic for search
-  const filteredDoctors = doctors.filter((doctor) =>
-    doctor.name.toLowerCase().includes(doctorSearch.toLowerCase())
+  const filteredDoctors = sortDoctorsAscending(
+    doctors.filter((doctor) =>
+      String(doctor?.name || "").toLowerCase().includes(doctorSearch.toLowerCase())
+    )
   );
 
   const handleSelect = (doctorId, doctorName) => {

@@ -1,13 +1,22 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import api from '@/common/axios';
 
+/** Sort a list of doctor objects alphabetically ascending (case-insensitive, natural numeric). */
+export const sortDoctorsAscending = (list = []) =>
+  [...list].sort((a, b) =>
+    String(a?.name || '').trim().localeCompare(String(b?.name || '').trim(), undefined, {
+      sensitivity: 'base',
+      numeric: true,
+    })
+  );
+
 // Async thunk to fetch doctors from the server
 export const fetchDoctors = createAsyncThunk(
   'doctors/fetchDoctors',
   async () => {
     try {
       const response = await api.get('/doctors');
-      return response.data.doctors; // Assuming the data you need is in response.data
+      return sortDoctorsAscending(response.data.doctors || []);
     } catch (error) {
       console.error('Error fetching doctors:', error);
       return [];

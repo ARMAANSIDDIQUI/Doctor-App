@@ -10,6 +10,7 @@ import "react-date-range/dist/styles.css";
 import "react-date-range/dist/theme/default.css";
 import { formatDateDDMMYYYY, formatDateInputIST } from "@/lib/dateUtils";
 import api from "@/common/axios";
+import { sortDoctorsAscending } from "@/store/doctor";
 import { useModal } from "../context/ModalContext";
 import TableScrollContainer from "@/components/ui/TableScrollContainer";
 import Loader from "@/components/ui/Loader";
@@ -37,7 +38,7 @@ const DoctorReport = () => {
       setLoadingDoctors(true);
       try {
         const response = await api.get("/doctors");
-        setDoctors(response.data.doctors || []);
+        setDoctors(sortDoctorsAscending(response.data.doctors || []));
       } catch (error) {
         console.error("Error fetching doctors:", error);
       } finally {
@@ -95,8 +96,10 @@ const DoctorReport = () => {
     }
   };
 
-  const filteredDoctors = doctors.filter((doctor) =>
-    doctor.name.toLowerCase().includes(searchQuery.toLowerCase())
+  const filteredDoctors = sortDoctorsAscending(
+    doctors.filter((doctor) =>
+      String(doctor?.name || "").toLowerCase().includes(searchQuery.toLowerCase())
+    )
   );
 
   return (

@@ -202,6 +202,16 @@ const GetDoctorById = async (req, res) => {
   }
 };
 
+const sortDoctorsAscending = (doctors = []) =>
+  [...doctors].sort((a, b) =>
+    String(a?.name || "")
+      .trim()
+      .localeCompare(String(b?.name || "").trim(), undefined, {
+        sensitivity: "base",
+        numeric: true,
+      })
+  );
+
 const GetAllDoctors = async (req, res) => {
   try {
     const { includeNone } = req.query;
@@ -210,7 +220,7 @@ const GetAllDoctors = async (req, res) => {
       query.name = { $not: /^None$/i };
     }
 
-    const doctors = await DoctorDB.find(query);
+    const doctors = sortDoctorsAscending(await DoctorDB.find(query));
     res.status(200).json({
       success: true,
       doctors,
@@ -226,7 +236,9 @@ const GetAllDoctors = async (req, res) => {
 
 const fetchAllDoctorsFromDB = async () => {
   try {
-    const doctors = await DoctorDB.find({ name: { $not: /^None$/i } });
+    const doctors = sortDoctorsAscending(
+      await DoctorDB.find({ name: { $not: /^None$/i } })
+    );
     if (!doctors || doctors.length === 0) {
       throw new Error("No doctors found");
     }

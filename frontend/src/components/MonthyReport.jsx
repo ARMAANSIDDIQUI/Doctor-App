@@ -11,6 +11,7 @@ import { RefreshCcw, ChevronUp, ChevronDown, Check, ChevronsUpDown, Search } fro
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import api from "@/common/axios";
+import { sortDoctorsAscending } from "@/store/doctor";
 import ISTDateInput from "@/components/ui/ISTDateInput";
 import {
     formatDateDDMMYYYY,
@@ -108,7 +109,7 @@ const MonthlyReport = () => {
         const fetchInitialData = async () => {
             try {
                 const response = await api.get("/doctors");
-                setDoctors(response.data.doctors || []);
+                setDoctors(sortDoctorsAscending(response.data.doctors || []));
             } catch (error) {
                 console.error("Error fetching doctors:", error);
             }
@@ -147,8 +148,10 @@ const MonthlyReport = () => {
 
     // Filter calculation uses the SLOW debounced state
     const filteredDoctors = useMemo(() => {
-        return doctors.filter((doctor) =>
-            doctor.name && typeof doctor.name === 'string' && doctor.name.toLowerCase().includes(debouncedSearchQueryDoc.toLowerCase())
+        return sortDoctorsAscending(
+            doctors.filter((doctor) =>
+                doctor.name && typeof doctor.name === 'string' && doctor.name.toLowerCase().includes(debouncedSearchQueryDoc.toLowerCase())
+            )
         );
     }, [doctors, debouncedSearchQueryDoc]); 
     

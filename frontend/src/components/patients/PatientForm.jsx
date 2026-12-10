@@ -5,7 +5,7 @@ import { Search } from 'lucide-react';
 import "react-toastify/dist/ReactToastify.css";
 import { fetchPatients, checkPatientByPhone, setIsNewEntry } from "../../store/patient";
 import { useLocation } from 'react-router-dom';
-import { fetchDoctors } from '../../store/doctor';
+import { fetchDoctors, sortDoctorsAscending } from '../../store/doctor';
 import { fetchCategories } from '../../store/categories';
 import { addPatient } from '../../store/patient';
 import {  fetchSubcategoryDetail } from '../../store/subcategories';
@@ -89,8 +89,10 @@ const PatientForm = () => {
 
   const selectedPatient = location.state?.patient;
   const NewphoneNo= location.state?.phoneNo;
-  const filteredDoctors = doctors.filter((doctor) =>
-    doctor.name.toLowerCase().includes(searchTerm.toLowerCase().trim())
+  const filteredDoctors = sortDoctorsAscending(
+    doctors.filter((doctor) =>
+      String(doctor?.name || "").toLowerCase().includes(searchTerm.toLowerCase().trim())
+    )
   );
 
   const filteredCategories = categories.filter((category) =>

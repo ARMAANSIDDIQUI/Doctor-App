@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { fetchDoctors } from "../store/doctor";
+import { fetchDoctors, sortDoctorsAscending } from "../store/doctor";
 import { fetchCategories } from '../store/categories';
 import {  fetchSubcategoryDetail } from '../store/subcategories';
 
@@ -323,11 +323,13 @@ const ModalEditForms = ({ isOpen, onClose, onSubmit, initialData }) => {
     }, 200);
   };
   
-  const filteredDoctors = doctors.filter(
-    doctor =>
-        doctor.name.toLowerCase() !== 'none' &&
-        doctor.name.toLowerCase().includes(doctorSearchTerm.toLowerCase())
-  );
+  const filteredDoctors = sortDoctorsAscending(
+    doctors.filter(
+      doctor =>
+          doctor.name?.toLowerCase() !== 'none' &&
+          doctor.name?.toLowerCase().includes(doctorSearchTerm.toLowerCase())
+    )
+  );
   // MODIFICATION END
 
 
