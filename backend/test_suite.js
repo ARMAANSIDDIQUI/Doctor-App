@@ -6,7 +6,7 @@ const axios = require('axios');
 
 // Import app
 const app = require('./index');
-const { runStartupIntegrityCheck } = require('./startupCheck');
+const { runStartupIntegrityCheck, ensureStartupIntegrityCheck } = require('./startupCheck');
 
 // Models
 const Admin = require('./Model/Admin');
@@ -46,12 +46,15 @@ function recordTest(name, passed, details = '') {
 async function runTests() {
   console.log('--- STARTING COMPREHENSIVE ENDPOINTS & LOGIC TEST SUITE ---');
 
-  // Wait 1 second for server and DB to be ready
-  await new Promise(r => setTimeout(r, 1000));
-
+  // Wait for DB connection and startup integrity check to be ready
+  while (mongoose.connection.readyState !== 1) {
+    await new Promise(r => setTimeout(r, 200));
+  }
+  await ensureStartupIntegrityCheck();
 
   const client = axios.create({
     baseURL: BASE_URL,
+    proxy: false,
     validateStatus: () => true, // Don't throw on error status codes
   });
 

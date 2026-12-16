@@ -105,36 +105,6 @@
 // // Your API MUST support `page` and `limit` query parameters for this to work.
 // const PAGE_LIMIT = 10000;
 
-const NONE_FALLBACK = { _id: "NONE_GROUP", name: "None", phoneNo: "N/A", address: "N/A", isNone: true };
-
-/**
- * Resolves a doctor object from a populated or unpopulated order.referredBy field.
- */
-function resolveOrderDoctor(order, doctorById) {
-    const ref = order?.referredBy;
-    if (ref && typeof ref === "object" && ref.name) {
-        if (/^none$/i.test(String(ref.name).trim())) {
-            return { ...ref, name: "None", isNone: true };
-        }
-        return ref;
-    }
-    const refId =
-        ref && typeof ref === "object"
-            ? String(ref._id || ref.id || "")
-            : String(ref || "").trim();
-    if (!refId || refId === "0" || refId.toLowerCase() === "none") {
-        return NONE_FALLBACK;
-    }
-    const matched = doctorById.get(refId);
-    if (matched) {
-        if (/^none$/i.test(String(matched.name || "").trim())) {
-            return { ...matched, name: "None", isNone: true };
-        }
-        return matched;
-    }
-    return NONE_FALLBACK;
-}
-
 // /**
 //  * Processes a chunk of orders for the 'detailed' report and appends them to the worksheet.
 //  */
