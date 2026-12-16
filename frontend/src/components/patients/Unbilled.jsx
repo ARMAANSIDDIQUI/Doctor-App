@@ -16,10 +16,11 @@ import { placeOrder } from '../../store/order';
 import { useNavigate } from "react-router-dom";
 import ModalEditForms from "../ModalEditForms";
 import api from '@/common/axios';
-import { formatDateDDMMYYYY } from "@/lib/dateUtils";
+import { formatDateDDMMYYYY, formatDateTimeIST } from "@/lib/dateUtils";
 import { useModal } from "../../context/ModalContext";
 import TableScrollContainer from "@/components/ui/TableScrollContainer";
 import Loader from "@/components/ui/Loader";
+import { ArrowUp, ArrowDown } from "lucide-react";
 import { resolveDoctorFromOrder, getDoctorDisplayName } from "@/lib/doctorUtils";
 
 const Unbilled = () => {
@@ -41,6 +42,8 @@ const Unbilled = () => {
   const [selectedOrders, setSelectedOrders] = useState([]);
   const [filterApplied, setFilterApplied] = useState(false);
   const [selectAll, setSelectAll] = useState(false);
+  const [sortBy, setSortBy] = useState("createdAt");
+  const [sortOrder, setSortOrder] = useState("desc");
 
   // Fetch orders and doctors
   useEffect(() => {
@@ -142,23 +145,63 @@ const Unbilled = () => {
     }
   };
 
-  const filteredOrders = orders.filter(order => {
-    const doctor = resolveDoctorFromOrder(order, doctors);
-    const doctorDisplayName = getDoctorDisplayName(doctor);
-    const matchesSearch = 
-      order.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      doctorDisplayName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      order.serialNo.toLowerCase().includes(searchQuery.toLowerCase());
+  const parseUnbilledSerialSortKey = (serialNo) => {
+    const raw = String(serialNo || "").trim();
+    const digitsOnly = raw.replace(/^\D+/, "");
+    const match = digitsOnly.match(/^(\d{2})(\d{2})(\d{4})(\d+)$/);
+    if (match) {
+      return {
+        dateKey: `${match[3]}${match[2]}${match[1]}`,
+        seqNum: parseInt(match[4], 10) || 0,
+        raw,
+      };
+    }
+    return { dateKey: "", seqNum: 0, raw };
+  };
 
-    if (!filterApplied) return matchesSearch;
+  const filteredOrders = orders
+    .filter(order => {
+      const doctor = resolveDoctorFromOrder(order, doctors);
+      const doctorDisplayName = getDoctorDisplayName(doctor);
+      const matchesSearch = 
+        order.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        doctorDisplayName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        order.serialNo.toLowerCase().includes(searchQuery.toLowerCase());
 
-    const orderDate = new Date(order.createdAt);
-    return (
-      matchesSearch &&
-      orderDate >= selectedDateRange.startDate &&
-      orderDate <= selectedDateRange.endDate
-    );
-  });
+      if (!filterApplied) return matchesSearch;
+
+      const orderDate = new Date(order.createdAt);
+      return (
+        matchesSearch &&
+        orderDate >= selectedDateRange.startDate &&
+        orderDate <= selectedDateRange.endDate
+      );
+    })
+    .slice()
+    .sort((a, b) => {
+      const dir = sortOrder === "asc" ? 1 : -1;
+      if (sortBy === "updatedAt") {
+        const ta = new Date(a.updatedAt || a.createdAt || 0).getTime();
+        const tb = new Date(b.updatedAt || b.createdAt || 0).getTime();
+        if (ta !== tb) return (ta - tb) * dir;
+      } else if (sortBy === "serialNo") {
+        const ka = parseUnbilledSerialSortKey(a.serialNo);
+        const kb = parseUnbilledSerialSortKey(b.serialNo);
+        if (ka.dateKey !== kb.dateKey) {
+          return ka.dateKey.localeCompare(kb.dateKey) * dir;
+        }
+        if (ka.seqNum !== kb.seqNum) {
+          return (ka.seqNum - kb.seqNum) * dir;
+        }
+        const rawCmp = ka.raw.localeCompare(kb.raw);
+        if (rawCmp !== 0) return rawCmp * dir;
+      } else {
+        const ta = new Date(a.createdAt || 0).getTime();
+        const tb = new Date(b.createdAt || 0).getTime();
+        if (ta !== tb) return (ta - tb) * dir;
+      }
+      return String(a._id || "").localeCompare(String(b._id || "")) * dir;
+    });
 
   const handleSelectOrder = (orderId) => {
     setSelectedOrders(prev => {
@@ -257,8 +300,51 @@ const Unbilled = () => {
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
             </div>
-            <div className="text-xs font-semibold text-slate-500">
-              Showing <span className="font-bold text-slate-900">{filteredOrders.length}</span> unbilled orders
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-xs text-slate-600 uppercase tracking-wider">Sort:</span>
+                <select
+                  aria-label="Sort unbilled transactions by"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value)}
+                  className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-semibold"
+                >
+                  <option value="createdAt">Time of Creation</option>
+                  <option value="updatedAt">Time of Edit</option>
+                  <option value="serialNo">Serial Number</option>
+                </select>
+                <div className="inline-flex rounded-xl border border-slate-300 overflow-hidden bg-slate-50">
+                  <button
+                    type="button"
+                    onClick={() => setSortOrder("asc")}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                      sortOrder === "asc"
+                        ? "bg-indigo-600 text-white"
+                        : "text-slate-600 hover:bg-slate-200/70"
+                    }`}
+                    title="Ascending order"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                    <span>Asc</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSortOrder("desc")}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold transition-colors border-l border-slate-300 ${
+                      sortOrder === "desc"
+                        ? "bg-indigo-600 text-white"
+                        : "text-slate-600 hover:bg-slate-200/70"
+                    }`}
+                    title="Descending order"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                    <span>Desc</span>
+                  </button>
+                </div>
+              </div>
+              <div className="text-xs font-semibold text-slate-500">
+                Showing <span className="font-bold text-slate-900">{filteredOrders.length}</span> unbilled orders
+              </div>
             </div>
           </div>
 
@@ -306,7 +392,14 @@ const Unbilled = () => {
                         </td>
                         <td className="py-3.5 px-4 font-mono font-bold text-slate-900">{order.serialNo}</td>
                         <td className="py-3.5 px-4 font-semibold text-slate-800">{getDoctorDisplayName(doctor)}</td>
-                        <td className="py-3.5 px-4 text-slate-500 text-xs">{formatDateDDMMYYYY(order.createdAt)}</td>
+                        <td className="py-3.5 px-4 text-slate-500 text-xs whitespace-nowrap">
+                          <div>{formatDateTimeIST(order.createdAt)}</div>
+                          {sortBy === "updatedAt" && order.updatedAt && (
+                            <div className="text-[11px] font-medium text-indigo-600 mt-0.5">
+                              Edited: {formatDateTimeIST(order.updatedAt)}
+                            </div>
+                          )}
+                        </td>
                         <td className="py-3.5 px-4 font-semibold text-slate-900">{order.name}</td>
                         <td className="py-3.5 px-4">
                           <span className="bg-indigo-50 text-indigo-700 font-semibold text-xs px-2.5 py-1 rounded-full border border-indigo-200/60">

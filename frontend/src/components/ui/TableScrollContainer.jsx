@@ -9,12 +9,16 @@ const TableScrollContainer = ({ children, className = "" }) => {
   const bottomScrollRef = useRef(null);
   const tableWrapperRef = useRef(null);
   const dummyContentRef = useRef(null);
+  const syncSourceRef = useRef(null);
+  const rafRef = useRef(null);
 
   // Sync scrollbar widths and positions
   useEffect(() => {
     const updateWidth = () => {
       if (tableWrapperRef.current && dummyContentRef.current) {
-        const scrollWidth = bottomScrollRef.current ? bottomScrollRef.current.scrollWidth : tableWrapperRef.current.scrollWidth;
+        const scrollWidth = bottomScrollRef.current
+          ? bottomScrollRef.current.scrollWidth
+          : tableWrapperRef.current.scrollWidth;
         dummyContentRef.current.style.width = `${scrollWidth}px`;
       }
     };
@@ -25,29 +29,53 @@ const TableScrollContainer = ({ children, className = "" }) => {
     if (bottomScrollRef.current) {
       resizeObserver.observe(bottomScrollRef.current);
     }
+    if (tableWrapperRef.current) {
+      resizeObserver.observe(tableWrapperRef.current);
+    }
 
-    return () => resizeObserver.disconnect();
+    return () => {
+      resizeObserver.disconnect();
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current);
+      }
+    };
   }, [children]);
 
+  const scheduleClearSyncSource = () => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+    }
+    rafRef.current = requestAnimationFrame(() => {
+      syncSourceRef.current = null;
+      rafRef.current = null;
+    });
+  };
+
   const handleTopScroll = () => {
+    if (syncSourceRef.current === 'bottom') return;
     if (topScrollRef.current && bottomScrollRef.current) {
+      syncSourceRef.current = 'top';
       bottomScrollRef.current.scrollLeft = topScrollRef.current.scrollLeft;
+      scheduleClearSyncSource();
     }
   };
 
   const handleBottomScroll = () => {
+    if (syncSourceRef.current === 'top') return;
     if (topScrollRef.current && bottomScrollRef.current) {
+      syncSourceRef.current = 'bottom';
       topScrollRef.current.scrollLeft = bottomScrollRef.current.scrollLeft;
+      scheduleClearSyncSource();
     }
   };
 
   return (
-    <div className={`w-full max-w-full space-y-1 ${className}`}>
-      {/* Top Horizontal Scrollbar - 100% Transparent track */}
+    <div className={`w-full max-w-full min-w-0 space-y-1 ${className}`}>
+      {/* Top Horizontal Scrollbar - desktop convenience bar */}
       <div
         ref={topScrollRef}
         onScroll={handleTopScroll}
-        className="w-full overflow-x-auto overflow-y-hidden bg-transparent border-0 mb-1"
+        className="hidden sm:block w-full overflow-x-auto overflow-y-hidden bg-transparent border-0 mb-1"
         style={{ height: '10px' }}
       >
         <div ref={dummyContentRef} style={{ height: '1px' }} />
@@ -57,7 +85,8 @@ const TableScrollContainer = ({ children, className = "" }) => {
       <div
         ref={bottomScrollRef}
         onScroll={handleBottomScroll}
-        className="w-full overflow-x-auto border border-slate-200/80 dark:border-slate-700/80 rounded-2xl shadow-xs bg-white dark:bg-slate-800"
+        className="w-full max-w-full overflow-x-auto overscroll-x-contain border border-slate-200/80 dark:border-slate-700/80 rounded-2xl shadow-xs bg-white dark:bg-slate-800"
+        style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-x pan-y' }}
       >
         <div ref={tableWrapperRef} className="w-full min-w-max">
           {children}

@@ -270,6 +270,13 @@ const ReferCount = () => {
   };
 
   const handleDoctorMouseEnter = (doctor, event) => {
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia &&
+      !window.matchMedia("(hover: hover)").matches
+    ) {
+      return;
+    }
     const rect = event.currentTarget.getBoundingClientRect();
     const cardWidth = 300;
     const cardHeight = 175;
@@ -388,7 +395,7 @@ const ReferCount = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-900 mt-16 py-8 px-4 sm:px-8 w-full max-w-full transition-colors">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-900 mt-16 py-6 sm:py-8 px-2 sm:px-8 w-full max-w-full transition-colors">
       <div className="w-full max-w-full space-y-6">
         {/* Header Banner */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-200/80 dark:border-slate-700/80 shadow-xs transition-colors">
@@ -760,7 +767,7 @@ const ReferCount = () => {
         </div>
 
         {/* Matrix Table Card */}
-        <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200/80 dark:border-slate-700/80 p-6 shadow-sm space-y-4 transition-colors">
+        <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200/80 dark:border-slate-700/80 p-3 sm:p-6 shadow-sm space-y-3 sm:space-y-4 transition-colors">
           {error ? (
             <div className="text-center py-12 space-y-3">
               <p className="text-sm font-semibold text-rose-600 dark:text-rose-400">
@@ -802,17 +809,21 @@ const ReferCount = () => {
               )}
             </div>
           ) : (
-            <TableScrollContainer>
+            <>
+              <p className="sm:hidden text-[11px] font-medium text-slate-400 dark:text-slate-500 text-right">
+                Swipe left/right to view all tests →
+              </p>
+              <TableScrollContainer>
               <table className="w-full text-left border-collapse min-w-max">
                 <thead>
                   <tr className="bg-slate-50/90 dark:bg-slate-900/80 border-b border-slate-200/80 dark:border-slate-700/80 text-slate-600 dark:text-slate-300 text-xs font-bold uppercase tracking-wider">
-                    <th className="py-3.5 px-4 w-14 text-center">#</th>
+                    <th className="hidden sm:table-cell py-3.5 px-4 w-14 text-center">#</th>
                     <th
                       onClick={() => handleSort("name")}
-                      className="py-3.5 px-4 sticky left-0 z-20 bg-slate-50 dark:bg-slate-900 border-r border-slate-200/70 dark:border-slate-700/70 cursor-pointer hover:text-indigo-600 dark:hover:text-amber-400 select-none min-w-[200px]"
+                      className="py-3 px-2.5 sm:py-3.5 sm:px-4 sticky left-0 z-20 bg-slate-50 dark:bg-slate-900 border-r border-slate-200/70 dark:border-slate-700/70 cursor-pointer hover:text-indigo-600 dark:hover:text-amber-400 select-none w-[130px] max-w-[130px] sm:w-auto sm:min-w-[200px] sm:max-w-none"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span>Doctor Name</span>
+                      <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+                        <span className="truncate">Doctor Name</span>
                         {renderSortIcon("name")}
                       </div>
                     </th>
@@ -855,7 +866,7 @@ const ReferCount = () => {
                       key={row._id}
                       className="group hover:bg-slate-50/80 dark:hover:bg-slate-700/40 transition-colors"
                     >
-                      <td className="py-3 px-4 text-center text-xs font-mono text-slate-400 dark:text-slate-500">
+                      <td className="hidden sm:table-cell py-3 px-4 text-center text-xs font-mono text-slate-400 dark:text-slate-500">
                         {idx + 1}
                       </td>
                       <td
@@ -865,14 +876,14 @@ const ReferCount = () => {
                           setHoveredDoctor(null);
                           setPinnedDoctor(row);
                         }}
-                        className="py-3 px-4 sticky left-0 z-10 bg-white dark:bg-slate-800 group-hover:bg-slate-50 dark:group-hover:bg-slate-700/80 border-r border-slate-200/70 dark:border-slate-700/70 font-semibold text-slate-900 dark:text-white whitespace-nowrap transition-colors cursor-pointer"
+                        className="py-3 px-2.5 sm:px-4 sticky left-0 z-10 bg-white dark:bg-slate-800 group-hover:bg-slate-50 dark:group-hover:bg-slate-700/80 border-r border-slate-200/70 dark:border-slate-700/70 font-semibold text-slate-900 dark:text-white transition-colors cursor-pointer w-[130px] max-w-[130px] sm:w-auto sm:max-w-none"
                       >
-                        <div className="flex items-center gap-2">
-                          <span className="hover:text-indigo-600 dark:hover:text-amber-400 hover:underline decoration-dotted underline-offset-4 transition-colors">
+                        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                          <span className="truncate hover:text-indigo-600 dark:hover:text-amber-400 hover:underline decoration-dotted underline-offset-4 transition-colors">
                             {row.name}
                           </span>
                           {row.isNone && (
-                            <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300">
+                            <span className="shrink-0 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300">
                               Direct
                             </span>
                           )}
@@ -907,11 +918,12 @@ const ReferCount = () => {
 
                 <tfoot>
                   <tr className="bg-slate-100/90 dark:bg-slate-900/90 border-t-2 border-slate-200 dark:border-slate-700 font-extrabold text-slate-900 dark:text-white">
+                    <td className="hidden sm:table-cell py-3.5 px-4 bg-slate-100 dark:bg-slate-900" />
                     <td
-                      colSpan={2}
-                      className="py-3.5 px-4 sticky left-0 z-10 bg-slate-100 dark:bg-slate-900 border-r border-slate-200/70 dark:border-slate-700/70 text-xs uppercase tracking-wider text-slate-700 dark:text-slate-200"
+                      className="py-3 px-2.5 sm:py-3.5 sm:px-4 sticky left-0 z-10 bg-slate-100 dark:bg-slate-900 border-r border-slate-200/70 dark:border-slate-700/70 text-xs uppercase tracking-wider text-slate-700 dark:text-slate-200 w-[130px] max-w-[130px] sm:w-auto sm:max-w-none truncate"
                     >
-                      Total Referrals ({filteredRows.length} Doctors)
+                      <span className="sm:hidden">Total ({filteredRows.length})</span>
+                      <span className="hidden sm:inline">Total Referrals ({filteredRows.length} Doctors)</span>
                     </td>
                     {visibleCategories.map((cat) => (
                       <td
@@ -928,6 +940,7 @@ const ReferCount = () => {
                 </tfoot>
               </table>
             </TableScrollContainer>
+            </>
           )}
         </div>
       </div>

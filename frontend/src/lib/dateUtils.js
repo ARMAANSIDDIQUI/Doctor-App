@@ -96,6 +96,29 @@ export const formatDateDDMMYYYY = (dateInput) => {
 };
 
 /**
+ * Formats a timestamp as "DD/MM/YYYY, hh:mm AM/PM" in IST.
+ */
+export const formatDateTimeIST = (dateInput) => {
+  if (!dateInput) return "N/A";
+  const date = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (Number.isNaN(date.getTime())) {
+    return "N/A";
+  }
+
+  const shifted = new Date(date.getTime() + IST_OFFSET_MS);
+  const dd = String(shifted.getUTCDate()).padStart(2, "0");
+  const mm = String(shifted.getUTCMonth() + 1).padStart(2, "0");
+  const yyyy = String(shifted.getUTCFullYear());
+
+  const hours24 = shifted.getUTCHours();
+  const ampm = hours24 >= 12 ? "PM" : "AM";
+  const hours12 = String(hours24 % 12 || 12).padStart(2, "0");
+  const minutes = String(shifted.getUTCMinutes()).padStart(2, "0");
+
+  return `${dd}/${mm}/${yyyy}, ${hours12}:${minutes} ${ampm}`;
+};
+
+/**
  * Formats a Date or string into "YYYY-MM-DD" in IST.
  */
 export const formatDateInputIST = (dateInput) => {

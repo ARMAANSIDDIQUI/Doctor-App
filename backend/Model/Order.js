@@ -88,6 +88,8 @@ const OrderSchema = new mongoose.Schema(
 // This index fixes the 32MB sorting error and is optimized
 // for your filter (referredBy) and sort (createdAt)-Armaan Siddiqui
 OrderSchema.index({ referredBy: 1, createdAt: -1 });
+OrderSchema.index({ createdAt: -1 });
+OrderSchema.index({ updatedAt: -1 });
 
 const Order = mongoose.model("Order",OrderSchema);
 

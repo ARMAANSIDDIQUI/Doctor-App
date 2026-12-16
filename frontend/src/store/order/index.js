@@ -92,7 +92,7 @@ export const fetchOrdersWithFilters = createAsyncThunk(
     'order/fetchOrdersWithFilters',
     async (filters, { rejectWithValue }) => {
         try {
-            const { skip, limit, searchQuery, startDate, endDate, referredBy, download } = filters;
+            const { skip, limit, searchQuery, startDate, endDate, referredBy, download, sortBy, sortOrder } = filters;
             const params = new URLSearchParams();
             
             if (download) {
@@ -110,9 +110,17 @@ export const fetchOrdersWithFilters = createAsyncThunk(
             if (referredBy && referredBy !== "none" && referredBy.length > 0) {
                 params.append('referredBy', referredBy);
             }
-            if (startDate && endDate) {
+            if (startDate) {
                 params.append('startDate', startDate);
+            }
+            if (endDate) {
                 params.append('endDate', endDate);
+            }
+            if (sortBy) {
+                params.append('sortBy', sortBy);
+            }
+            if (sortOrder) {
+                params.append('sortOrder', sortOrder);
             }
 
             const response = await api.get(`/orders/filter?${params.toString()}`);

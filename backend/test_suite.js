@@ -433,6 +433,118 @@ async function runTests() {
     recordTest('Patients Report: Fetches doctor report by ObjectId and Date', res.status === 200 && res.data.patients?.length > 0, `Status: ${res.status}, Patients: ${res.data?.patients?.length}`);
 
     // ==========================================
+    // 5A. ORDER SORTING TESTS (createdAt, updatedAt, serialNo)
+    // ==========================================
+    console.log('\n--- Testing Order Filter Sorting (createdAt, updatedAt, serialNo) ---');
+
+    const sortTag = 'SORTTAG_' + Date.now();
+    await Order.deleteMany({ serialNo: { $in: ['0101202699', '01012026100'] }, name: /^SORTTAG_/ });
+    const s1 = await Order.create({
+      ...orderData,
+      name: `${sortTag}_1`,
+      serialNo: '0101209999',
+      referralFee: 0,
+      discount: 0,
+      referredBy: doctorId,
+    });
+    await new Promise(r => setTimeout(r, 30));
+    const s2 = await Order.create({
+      ...orderData,
+      name: `${sortTag}_2`,
+      serialNo: '01012099100',
+      referralFee: 0,
+      discount: 0,
+      referredBy: doctorId,
+    });
+    await new Promise(r => setTimeout(r, 30));
+    const s3 = await Order.create({
+      ...orderData,
+      name: `${sortTag}_3`,
+      serialNo: '0201209901',
+      referralFee: 0,
+      discount: 0,
+      referredBy: doctorId,
+    });
+
+    // Edit s1 last so s1.updatedAt is newest while s1.createdAt remains oldest
+    await new Promise(r => setTimeout(r, 30));
+    await client.put(`/api/orders/${s1._id}`, { address: 'Edited Latest Address' });
+
+    res = await client.get(`/api/orders/filter?searchQuery=${encodeURIComponent(sortTag)}&sortBy=createdAt&sortOrder=asc`);
+    const createdAscIds = (res.data.orders || []).map(o => String(o._id));
+    recordTest(
+      'Order Filter Sort: createdAt asc',
+      res.status === 200 &&
+        createdAscIds[0] === String(s1._id) &&
+        createdAscIds[1] === String(s2._id) &&
+        createdAscIds[2] === String(s3._id),
+      `Order: ${createdAscIds.join(', ')}`
+    );
+
+    res = await client.get(`/api/orders/filter?searchQuery=${encodeURIComponent(sortTag)}&sortBy=createdAt&sortOrder=desc`);
+    const createdDescIds = (res.data.orders || []).map(o => String(o._id));
+    recordTest(
+      'Order Filter Sort: createdAt desc',
+      res.status === 200 &&
+        createdDescIds[0] === String(s3._id) &&
+        createdDescIds[1] === String(s2._id) &&
+        createdDescIds[2] === String(s1._id),
+      `Order: ${createdDescIds.join(', ')}`
+    );
+
+    res = await client.get(`/api/orders/filter?searchQuery=${encodeURIComponent(sortTag)}&sortBy=updatedAt&sortOrder=desc`);
+    const updatedDescIds = (res.data.orders || []).map(o => String(o._id));
+    recordTest(
+      'Order Filter Sort: updatedAt desc puts recently edited order first',
+      res.status === 200 &&
+        updatedDescIds[0] === String(s1._id) &&
+        updatedDescIds[1] === String(s3._id) &&
+        updatedDescIds[2] === String(s2._id),
+      `Order: ${updatedDescIds.join(', ')}`
+    );
+
+    res = await client.get(`/api/orders/filter?searchQuery=${encodeURIComponent(sortTag)}&sortBy=updatedAt&sortOrder=asc`);
+    const updatedAscIds = (res.data.orders || []).map(o => String(o._id));
+    recordTest(
+      'Order Filter Sort: updatedAt asc puts recently edited order last',
+      res.status === 200 &&
+        updatedAscIds[0] === String(s2._id) &&
+        updatedAscIds[1] === String(s3._id) &&
+        updatedAscIds[2] === String(s1._id),
+      `Order: ${updatedAscIds.join(', ')}`
+    );
+
+    res = await client.get(`/api/orders/filter?searchQuery=${encodeURIComponent(sortTag)}&sortBy=serialNo&sortOrder=asc`);
+    const serialAscList = (res.data.orders || []).map(o => o.serialNo);
+    recordTest(
+      'Order Filter Sort: serialNo asc orders chronologically & numerically (99 < 100 < next day 01)',
+      res.status === 200 &&
+        serialAscList[0] === '0101209999' &&
+        serialAscList[1] === '01012099100' &&
+        serialAscList[2] === '0201209901',
+      `Serials: ${serialAscList.join(', ')}`
+    );
+
+    res = await client.get(`/api/orders/filter?searchQuery=${encodeURIComponent(sortTag)}&sortBy=serialNo&sortOrder=desc`);
+    const serialDescList = (res.data.orders || []).map(o => o.serialNo);
+    recordTest(
+      'Order Filter Sort: serialNo desc orders reverse chronologically & numerically',
+      res.status === 200 &&
+        serialDescList[0] === '0201209901' &&
+        serialDescList[1] === '01012099100' &&
+        serialDescList[2] === '0101209999',
+      `Serials: ${serialDescList.join(', ')}`
+    );
+
+    res = await client.get('/api/orders/filter?sortBy=invalidField');
+    recordTest('Order Filter Sort: Invalid sortBy -> 400', res.status === 400, `Status: ${res.status}`);
+
+    res = await client.get('/api/orders/filter?sortBy=createdAt&sortOrder=sideways');
+    recordTest('Order Filter Sort: Invalid sortOrder -> 400', res.status === 400, `Status: ${res.status}`);
+
+    await Order.deleteMany({ _id: { $in: [s1._id, s2._id, s3._id] } });
+
+    // ==========================================
     // 5B. REFER COUNT MATRIX API TESTS
     // ==========================================
     console.log('\n--- Testing Refer Count Matrix API ---');

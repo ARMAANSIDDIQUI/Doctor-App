@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import ISTDateInput from "@/components/ui/ISTDateInput";
 import {
   formatDateDDMMYYYY,
+  formatDateTimeIST,
   formatDateInputIST,
   adjustISTDateInput,
   isoToLocalDate,
@@ -15,7 +16,7 @@ import { useDispatch, useSelector } from "react-redux";
 import ModalEditForm from "./ModalEditForm";
 import api from '@/common/axios';
 import { DateRangePicker } from "react-date-range";
-import { RefreshCcw, ChevronUp, ChevronDown, Calendar, Search } from 'lucide-react';
+import { RefreshCcw, ChevronUp, ChevronDown, Calendar, Search, ArrowUp, ArrowDown } from 'lucide-react';
 import "react-date-range/dist/styles.css";
 import "react-date-range/dist/theme/default.css";
 
@@ -53,6 +54,8 @@ const AdminOrdersPage = () => {
   const [ordersPerPage, setOrdersPerPage] = useState(50);
   const [currentPage, setCurrentPage] = useState(1);
   const [goToPageInput, setGoToPageInput] = useState("");
+  const [sortBy, setSortBy] = useState("createdAt");
+  const [sortOrder, setSortOrder] = useState("desc");
 
   const { paginatedOrders, totalOrders, loading: ordersLoading } = useSelector((state) => state.order);
 
@@ -66,6 +69,8 @@ const AdminOrdersPage = () => {
     const params = {
       skip: (currentPage - 1) * ordersPerPage,
       limit: ordersPerPage,
+      sortBy,
+      sortOrder,
     };
     if (searchQuery) {
       params.searchQuery = searchQuery;
@@ -86,7 +91,7 @@ const AdminOrdersPage = () => {
       }
     };
     fetchDoctors();
-  }, [dispatch, currentPage, ordersPerPage, searchQuery, startDate, endDate]);
+  }, [dispatch, currentPage, ordersPerPage, searchQuery, startDate, endDate, sortBy, sortOrder]);
 
   const adjustDate = (dateString, direction) => {
     return adjustISTDateInput(dateString, direction);
@@ -124,6 +129,16 @@ const AdminOrdersPage = () => {
 
   const handleOrdersPerPageChange = (e) => {
     setOrdersPerPage(Number(e.target.value));
+    setCurrentPage(1);
+  };
+
+  const handleSortByChange = (e) => {
+    setSortBy(e.target.value);
+    setCurrentPage(1);
+  };
+
+  const handleSortOrderChange = (order) => {
+    setSortOrder(order);
     setCurrentPage(1);
   };
 
@@ -295,10 +310,55 @@ const AdminOrdersPage = () => {
                 type="text"
                 placeholder="Search patient, doctor, serial no..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setCurrentPage(1);
+                }}
               />
             </div>
             <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2">
+                <Label htmlFor="txn-sort-by" className="font-semibold text-xs text-slate-600 uppercase tracking-wider">Sort:</Label>
+                <select
+                  id="txn-sort-by"
+                  value={sortBy}
+                  onChange={handleSortByChange}
+                  className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-semibold"
+                >
+                  <option value="createdAt">Time of Creation</option>
+                  <option value="updatedAt">Time of Edit</option>
+                  <option value="serialNo">Serial Number</option>
+                </select>
+                <div className="inline-flex rounded-xl border border-slate-300 overflow-hidden bg-slate-50">
+                  <button
+                    type="button"
+                    onClick={() => handleSortOrderChange("asc")}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                      sortOrder === "asc"
+                        ? "bg-indigo-600 text-white"
+                        : "text-slate-600 hover:bg-slate-200/70"
+                    }`}
+                    title="Ascending order"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                    <span>Asc</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSortOrderChange("desc")}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold transition-colors border-l border-slate-300 ${
+                      sortOrder === "desc"
+                        ? "bg-indigo-600 text-white"
+                        : "text-slate-600 hover:bg-slate-200/70"
+                    }`}
+                    title="Descending order"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                    <span>Desc</span>
+                  </button>
+                </div>
+              </div>
+
               <div className="flex items-center gap-2">
                 <Label htmlFor="orders-per-page" className="font-semibold text-xs text-slate-600 uppercase tracking-wider">Show:</Label>
                 <select
@@ -435,8 +495,13 @@ const AdminOrdersPage = () => {
                         </td>
                         <td className="py-3.5 px-4 font-mono font-bold text-slate-900">{order.serialNo}</td>
                         <td className="py-3.5 px-4 font-semibold text-indigo-700">{getDoctorDisplayName(resolvedDoctor)}</td>
-                        <td className="py-3.5 px-4 text-slate-500 text-xs">
-                          {formatDateDDMMYYYY(order.createdAt)}
+                        <td className="py-3.5 px-4 text-slate-500 text-xs whitespace-nowrap">
+                          <div>{formatDateTimeIST(order.createdAt)}</div>
+                          {sortBy === "updatedAt" && order.updatedAt && (
+                            <div className="text-[11px] font-medium text-indigo-600 mt-0.5">
+                              Edited: {formatDateTimeIST(order.updatedAt)}
+                            </div>
+                          )}
                         </td>
                         <td className="py-3.5 px-4 font-semibold text-slate-900">{order.name}</td>
                         <td className="py-3.5 px-4">

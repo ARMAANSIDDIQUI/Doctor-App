@@ -535,7 +535,23 @@ const getOrdersWithFilters = async (req, res) => {
             skip = (page - 1) * limit;
         }
 
-        const { searchQuery, startDate, endDate, referredBy } = req.query;
+        const { searchQuery, startDate, endDate, referredBy, sortBy, sortOrder } = req.query;
+
+        const ALLOWED_SORT_BY = new Set(['createdAt', 'updatedAt', 'serialNo']);
+        const normalizedSortBy = sortBy ? String(sortBy).trim() : 'createdAt';
+        if (!ALLOWED_SORT_BY.has(normalizedSortBy)) {
+            return res.status(400).json({
+                message: 'Invalid sortBy parameter. Allowed: createdAt, updatedAt, serialNo.',
+            });
+        }
+
+        const normalizedSortOrder = sortOrder ? String(sortOrder).trim().toLowerCase() : 'desc';
+        if (normalizedSortOrder !== 'asc' && normalizedSortOrder !== 'desc') {
+            return res.status(400).json({
+                message: 'Invalid sortOrder parameter. Allowed: asc, desc.',
+            });
+        }
+        const sortDir = normalizedSortOrder === 'asc' ? 1 : -1;
 
         const conditions = [];
 
@@ -596,12 +612,83 @@ const getOrdersWithFilters = async (req, res) => {
 
         const totalOrders = await Order.countDocuments(finalQuery);
 
-        const orders = await Order.find(finalQuery)
-            .populate('referredBy')
-            .sort({ createdAt: -1 })
-            .skip(skip)
-            .limit(limit)
-            .allowDiskUse(true);
+        let orders;
+        if (normalizedSortBy === 'serialNo') {
+            const serialPipeline = [];
+            if (Object.keys(finalQuery).length > 0) {
+                serialPipeline.push({ $match: finalQuery });
+            }
+            serialPipeline.push(
+                {
+                    $addFields: {
+                        __isStdSerial: {
+                            $regexMatch: {
+                                input: { $ifNull: ['$serialNo', ''] },
+                                regex: /^\d{9,}$/,
+                            },
+                        },
+                    },
+                },
+                {
+                    $addFields: {
+                        __serialDateKey: {
+                            $cond: [
+                                '$__isStdSerial',
+                                {
+                                    $concat: [
+                                        { $substrCP: ['$serialNo', 4, 4] },
+                                        { $substrCP: ['$serialNo', 2, 2] },
+                                        { $substrCP: ['$serialNo', 0, 2] },
+                                    ],
+                                },
+                                '',
+                            ],
+                        },
+                        __serialSeqNum: {
+                            $cond: [
+                                '$__isStdSerial',
+                                {
+                                    $convert: {
+                                        input: {
+                                            $substrCP: [
+                                                '$serialNo',
+                                                8,
+                                                { $subtract: [{ $strLenCP: '$serialNo' }, 8] },
+                                            ],
+                                        },
+                                        to: 'int',
+                                        onError: 0,
+                                        onNull: 0,
+                                    },
+                                },
+                                0,
+                            ],
+                        },
+                    },
+                },
+                {
+                    $sort: {
+                        __serialDateKey: sortDir,
+                        __serialSeqNum: sortDir,
+                        serialNo: sortDir,
+                        _id: sortDir,
+                    },
+                },
+                { $skip: skip },
+                { $limit: limit },
+                { $project: { __isStdSerial: 0, __serialDateKey: 0, __serialSeqNum: 0 } }
+            );
+
+            const rawOrders = await Order.aggregate(serialPipeline).allowDiskUse(true);
+            orders = await Order.populate(rawOrders, { path: 'referredBy' });
+        } else {
+            orders = await Order.find(finalQuery)
+                .populate('referredBy')
+                .sort({ [normalizedSortBy]: sortDir, _id: sortDir })
+                .skip(skip)
+                .limit(limit)
+                .allowDiskUse(true);
+        }
 
         res.status(200).json({
             message: 'Orders fetched successfully.',
@@ -609,6 +696,8 @@ const getOrdersWithFilters = async (req, res) => {
             totalOrders,
             page,
             totalPages: Math.max(1, Math.ceil(totalOrders / limit)),
+            sortBy: normalizedSortBy,
+            sortOrder: normalizedSortOrder,
         });
     } catch (error) {
         console.error('Error fetching filtered orders:', error);

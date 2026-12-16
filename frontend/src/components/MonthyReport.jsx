@@ -7,7 +7,7 @@ import "react-date-range/dist/styles.css";
 import "react-date-range/dist/theme/default.css";
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
-import { RefreshCcw, ChevronUp, ChevronDown, Check, ChevronsUpDown, Search } from 'lucide-react';
+import { RefreshCcw, ChevronUp, ChevronDown, Check, ChevronsUpDown, Search, ArrowUp, ArrowDown } from 'lucide-react';
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import api from "@/common/axios";
@@ -15,6 +15,7 @@ import { sortDoctorsAscending } from "@/store/doctor";
 import ISTDateInput from "@/components/ui/ISTDateInput";
 import {
     formatDateDDMMYYYY,
+    formatDateTimeIST,
     formatDateInputIST,
     getISTMonthBounds,
     adjustISTDateInput,
@@ -72,6 +73,8 @@ const MonthlyReport = () => {
     const [currentPage, setCurrentPage] = useState(1);
     const [ordersPerPage, setOrdersPerPage] = useState(50);
     const [goToPageInput, setGoToPageInput] = useState("");
+    const [sortBy, setSortBy] = useState("createdAt");
+    const [sortOrder, setSortOrder] = useState("desc");
 
     const { paginatedOrders, totalOrders, loading: ordersLoading } = useSelector((state) => state.order);
     const totalPages = Math.max(1, Math.ceil(totalOrders / ordersPerPage));
@@ -93,6 +96,8 @@ const MonthlyReport = () => {
         const params = {
             skip: (currentPage - 1) * ordersPerPage,
             limit: ordersPerPage,
+            sortBy,
+            sortOrder,
         };
 
         if (selectedDoctor !== "all") params.referredBy = selectedDoctor;
@@ -100,7 +105,7 @@ const MonthlyReport = () => {
         if (startDate) params.startDate = startDate;
         if (endDate) params.endDate = endDate;
         dispatch(fetchOrdersWithFilters(params));
-    }, [dispatch, currentPage, ordersPerPage, searchQuery, selectedDoctor, startDate, endDate]);
+    }, [dispatch, currentPage, ordersPerPage, searchQuery, selectedDoctor, startDate, endDate, sortBy, sortOrder]);
 
     useEffect(() => {
         fetchReportData();
@@ -192,18 +197,22 @@ const MonthlyReport = () => {
         setEndDate("");
         setDownloadAll(false);
         setShowDatePicker(false);
+        setSortBy("createdAt");
+        setSortOrder("desc");
         setCurrentPage(1);
         setMessage("");
     };
 
     const getDownloadParams = () => {
         if (downloadAll) {
-            return {};
+            return { sortBy, sortOrder };
         }
 
         const params = {
             searchQuery: searchQuery || undefined,
             referredBy: selectedDoctor !== "all" ? selectedDoctor : undefined,
+            sortBy,
+            sortOrder,
         };
 
         if (startDate || endDate) {
@@ -282,6 +291,16 @@ const MonthlyReport = () => {
 
     const handleDoctorChange = (value) => {
         setSelectedDoctor(value);
+        setCurrentPage(1);
+    };
+
+    const handleSortByChange = (e) => {
+        setSortBy(e.target.value);
+        setCurrentPage(1);
+    };
+
+    const handleSortOrderChange = (order) => {
+        setSortOrder(order);
         setCurrentPage(1);
     };
     
@@ -502,6 +521,47 @@ const MonthlyReport = () => {
                             <option value={100}>100</option>
                         </select>
                     </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Label htmlFor="report-sort-by" className="font-semibold text-xs text-slate-600 dark:text-slate-300 uppercase tracking-wider">Sort:</Label>
+                        <select
+                            id="report-sort-by"
+                            value={sortBy}
+                            onChange={handleSortByChange}
+                            className="px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-semibold"
+                        >
+                            <option value="createdAt">Time of Creation</option>
+                            <option value="updatedAt">Time of Edit</option>
+                            <option value="serialNo">Serial Number</option>
+                        </select>
+                        <div className="inline-flex rounded-xl border border-slate-300 dark:border-slate-700 overflow-hidden bg-slate-50 dark:bg-slate-900">
+                            <button
+                                type="button"
+                                onClick={() => handleSortOrderChange("asc")}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                                    sortOrder === "asc"
+                                        ? "bg-indigo-600 dark:bg-amber-600 text-white"
+                                        : "text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700"
+                                }`}
+                                title="Ascending order"
+                            >
+                                <ArrowUp className="h-3.5 w-3.5" />
+                                <span>Asc</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => handleSortOrderChange("desc")}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold transition-colors border-l border-slate-300 dark:border-slate-700 ${
+                                    sortOrder === "desc"
+                                        ? "bg-indigo-600 dark:bg-amber-600 text-white"
+                                        : "text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700"
+                                }`}
+                                title="Descending order"
+                            >
+                                <ArrowDown className="h-3.5 w-3.5" />
+                                <span>Desc</span>
+                            </button>
+                        </div>
+                    </div>
                 </div>
 
                 <div className="w-full sm:w-64">
@@ -581,16 +641,22 @@ const MonthlyReport = () => {
                                     <Loader message="Loading monthly reports..." />
                                 </td>
                             </tr>
-                        ) : groupedData.length > 0 ? (
-                            groupedData.flatMap((group) =>
-                                group.orders.map((order) => {
-                                    const orderCatNormalized = String(order.category || "").trim().toLowerCase();
-                                    const isUnknownCategory = !orderCatNormalized || !categoryNameSet.has(orderCatNormalized);
-                                    const resolvedDoc = resolveDoctorFromOrder(order, doctors);
-                                    return (
-                                    <tr key={order._id} className="hover:bg-slate-50/80 dark:hover:bg-slate-700/40 transition-colors">
-                                        <td className="py-3.5 px-4 font-mono font-bold text-slate-900 dark:text-white">{order.serialNo}</td>
-                                        <td className="py-3.5 px-4 text-xs text-slate-500 dark:text-slate-400">{formatDateDDMMYYYY(order.createdAt)}</td>
+                        ) : paginatedOrders && paginatedOrders.length > 0 ? (
+                            paginatedOrders.map((order) => {
+                                const orderCatNormalized = String(order.category || "").trim().toLowerCase();
+                                const isUnknownCategory = !orderCatNormalized || !categoryNameSet.has(orderCatNormalized);
+                                const resolvedDoc = resolveDoctorFromOrder(order, doctors);
+                                return (
+                                <tr key={order._id} className="hover:bg-slate-50/80 dark:hover:bg-slate-700/40 transition-colors">
+                                    <td className="py-3.5 px-4 font-mono font-bold text-slate-900 dark:text-white">{order.serialNo}</td>
+                                    <td className="py-3.5 px-4 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                        <div>{formatDateTimeIST(order.createdAt)}</div>
+                                        {sortBy === "updatedAt" && order.updatedAt && (
+                                            <div className="text-[11px] font-medium text-indigo-600 dark:text-amber-400 mt-0.5">
+                                                Edited: {formatDateTimeIST(order.updatedAt)}
+                                            </div>
+                                        )}
+                                    </td>
                                         <td className="py-3.5 px-4 font-semibold text-slate-900 dark:text-white">{order.name || "Unknown"}</td>
                                         <td className="py-3.5 px-4 font-semibold text-indigo-700 dark:text-amber-400">{getDoctorDisplayName(resolvedDoc)}</td>
                                         <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300 text-xs">{resolvedDoc?.phoneNo || "N/A"}</td>
@@ -637,9 +703,8 @@ const MonthlyReport = () => {
                                              </span>
                                          </td>
                                     </tr>
-                                    );
-                                })
-                            )
+                                );
+                            })
                         ) : (
                             <tr>
                                 <td colSpan={12 + categories.length} className="text-center py-10 text-slate-400 dark:text-slate-500 text-sm font-medium">No orders found for selected criteria</td>
