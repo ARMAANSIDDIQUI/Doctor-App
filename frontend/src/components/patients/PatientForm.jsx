@@ -31,6 +31,12 @@ import {
 import AddDoctorModal from "./AddDoctor";
 import api from "@/common/axios";
 import Loader from "@/components/ui/Loader";
+import {
+  NONE_SENTINEL,
+  extractDoctorId,
+  isNoneDoctorName,
+  isNoneReference,
+} from "@/lib/doctorUtils";
 
 const PatientForm = () => {
     const dispatch = useDispatch();
@@ -42,7 +48,7 @@ const PatientForm = () => {
     const { subcategory, loading} = useSelector((state) => state.subcategory);
     const orderDetails = useSelector((state) => state.order.orderDetails);
     const [open, setOpen] = React.useState(false)
-  const [value, setValue] = React.useState("")
+  const [selectedDoctorLabel, setSelectedDoctorLabel] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [searchTermC, setSearchTermC] = useState("");
 
@@ -82,16 +88,13 @@ const PatientForm = () => {
     cash: "",
   });
 
-  // MODIFICATION START #1: Find the 'None' doctor from the list and get its ID
-  const noneDoctor = doctors.find(doc => doc.name.toLowerCase() === 'none');
-  const noneDoctorId = noneDoctor ? noneDoctor._id : null;
-  // MODIFICATION END
-
   const selectedPatient = location.state?.patient;
-  const NewphoneNo= location.state?.phoneNo;
+  const NewphoneNo = location.state?.phoneNo;
   const filteredDoctors = sortDoctorsAscending(
-    doctors.filter((doctor) =>
-      String(doctor?.name || "").toLowerCase().includes(searchTerm.toLowerCase().trim())
+    doctors.filter(
+      (doctor) =>
+        !isNoneDoctorName(doctor?.name) &&
+        String(doctor?.name || "").toLowerCase().includes(searchTerm.toLowerCase().trim())
     )
   );
 
@@ -254,6 +257,11 @@ const PatientForm = () => {
       return;
     }
 
+    if (!formData.referredBy) {
+      toast.error("Please select a Referring Doctor (or choose 'None').");
+      return;
+    }
+
 
     // handle Online + Cash payment mode input validation- Armaan Siddiqui
     if (formData.paymentMode === "Online + Cash") {
@@ -269,8 +277,13 @@ const PatientForm = () => {
 
     setSubmitting(true);
     try {
+      const normalizedRef = isNoneReference(formData.referredBy, doctors)
+        ? NONE_SENTINEL
+        : extractDoctorId(formData.referredBy);
+
       let orderData = {
         ...formData,
+        referredBy: normalizedRef,
         placedBy: operatorName
       }
 
@@ -328,46 +341,33 @@ const PatientForm = () => {
   
   
   useEffect(() => {
-    // Check if selectedPatient is available
     if (selectedPatient) {
-      // If selectedPatient exists, fill the form with its data
+      const initialRef = selectedPatient.referredBy
+        ? isNoneReference(selectedPatient.referredBy, doctors)
+          ? NONE_SENTINEL
+          : extractDoctorId(selectedPatient.referredBy)
+        : "";
       setFormData({
         phoneNo: selectedPatient.phoneNo || "",
         name: selectedPatient.name || "",
         age: selectedPatient.age || "",
         gender: selectedPatient.gender || "",
         address: selectedPatient.address || "",
-        referredBy: selectedPatient.referredBy || "",
+        referredBy: initialRef,
         category: selectedPatient.category || "",
         subcategory: selectedPatient.subcategory || "",
         fees: selectedPatient.fees || "",
         discount: selectedPatient.discount || "",
         finalPayment: selectedPatient.finalPayment || "",
+        paymentMode: selectedPatient.paymentMode || "",
         referralFee: selectedPatient.referralFee || 0
-        
       });
-    } else if (patients.length === 1) {
-      // If no selectedPatient, but only one patient in the list, auto-fill the form with the first patient data
-      const patient = patients[0]; // Get the first patient directly
-      setFormData({
-        phoneNo: patient.phoneNo || "",
-        name: "",
-        age: "",
-        gender: "",
-        address: "",
-        referredBy:  "",
-        category: "",
-        subcategory: "",
-        fees: "",
-        discount: "",
-        finalPayment:  "",
-        referralFee: 0,
-        
-        
-
-      });
-    } else if (patients.length === 0) {
-      // If no patients, reset the form to blank
+      if (selectedPatient.referredBy && typeof selectedPatient.referredBy === "object" && selectedPatient.referredBy.name) {
+        setSelectedDoctorLabel(selectedPatient.referredBy.name);
+      } else {
+        setSelectedDoctorLabel("");
+      }
+    } else {
       setFormData({
         phoneNo: NewphoneNo || "",
         name: "",
@@ -380,28 +380,12 @@ const PatientForm = () => {
         fees: "",
         discount: "",
         finalPayment: "",
-        paymentMode:"",
-        referralFee : 0 // MODIFICATION: Default to 0
+        paymentMode: "",
+        referralFee: 0
       });
+      setSelectedDoctorLabel("");
     }
-    else if (!selectedPatient) {
-      setFormData({
-        phoneNo:   NewphoneNo || "",
-        name: "",
-        age: "",
-        gender: "",
-        address: "",
-        referredBy: "",
-        category: "",
-        subcategory: "",
-        fees: "",
-        discount: "",
-        finalPayment: "",
-        paymentMode:"",
-        referralFee : 0 // MODIFICATION: Default to 0
-      });
-    }
-  }, [patients, phoneNo, selectedPatient, NewphoneNo]);
+  }, [selectedPatient?._id, NewphoneNo]);
   
   return (
     <div className="min-h-screen bg-slate-50 mt-16 py-10 px-4 sm:px-8">
@@ -528,28 +512,31 @@ const PatientForm = () => {
             {/* Form fields for referredBy and category */}
             <div>
       <label htmlFor="referredBy" className="block text-sm font-medium text-gray-700">
-        Referred By
+        Referred By *
       </label>
       <Popover open={open} onOpenChange={setOpen} className="">
   <PopoverTrigger asChild>
     <Button
+      type="button"
       variant="outline"
       role="combobox"
       aria-expanded={open}
       className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 flex justify-between items-center"
     >
-      <span className="text-left">
-      {formData.referredBy === 0
+      <span className="text-left truncate">
+      {formData.referredBy === NONE_SENTINEL || formData.referredBy === 0
           ? "None"
           : formData.referredBy
-          ? doctors.find((doctor) => doctor._id === formData.referredBy)?.name
+          ? doctors.find((doctor) => String(doctor._id) === String(formData.referredBy))?.name ||
+            selectedDoctorLabel ||
+            "Select Doctor..."
           : "Select Doctor..."}
       </span>
       <ChevronsUpDown className="opacity-50" />
     </Button>
   </PopoverTrigger>
   <PopoverContent className="w-full p-0">
-    <Command>
+    <Command shouldFilter={false}>
       <div className="relative">
       <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-500  w-5 h-5" />
         <input
@@ -562,24 +549,28 @@ const PatientForm = () => {
       </div>
       <CommandList>
       <CommandItem
-          value="none" // Make sure the value for "None" is a specific string
+          value="none"
           onSelect={() => {
-            // MODIFICATION START #2: Use the found noneDoctorId instead of 0
-            setValue(noneDoctorId); 
+            setSelectedDoctorLabel("None");
             handleInputChange({
-              target: { name: "referredBy", value: noneDoctorId }, 
+              target: { name: "referredBy", value: NONE_SENTINEL },
             });
-            // MODIFICATION END
-            setOpen(false); // Close the popover
+            setSearchTerm("");
+            setOpen(false);
           }}
         >
           None
+          <Check
+            className={`ml-auto ${
+              formData.referredBy === NONE_SENTINEL ? "opacity-100" : "opacity-0"
+            }`}
+          />
         </CommandItem>
         <CommandItem
   value="addNew"
   onSelect={() => {
-    handleOpenModal(); // Open the modal to add a new doctor
-    setOpen(false); // Close the popover
+    handleOpenModal();
+    setOpen(false);
   }}
   className="text-green-700 hover:text-blue-600 focus:text-blue-600"
 >
@@ -593,19 +584,20 @@ const PatientForm = () => {
             {filteredDoctors.map((doctor) => (
               <CommandItem
                 key={doctor._id}
-                value={doctor._id}
-                onSelect={(currentValue) => {
-                  setValue(currentValue === value ? "" : currentValue); // Toggle value
+                value={`${doctor.name} ${doctor._id}`}
+                onSelect={() => {
+                  setSelectedDoctorLabel(doctor.name);
                   handleInputChange({
-                    target: { name: "referredBy", value: currentValue },
-                  }); // Update form data
+                    target: { name: "referredBy", value: doctor._id },
+                  });
+                  setSearchTerm("");
                   setOpen(false);
                 }}
               >
                 {doctor.name}
                 <Check
                   className={`ml-auto ${
-                    value === doctor._id ? "opacity-100" : "opacity-0"
+                    String(formData.referredBy) === String(doctor._id) ? "opacity-100" : "opacity-0"
                   }`}
                 />
               </CommandItem>
@@ -627,6 +619,7 @@ const PatientForm = () => {
       <Popover open={openC} onOpenChange={setOpenC} className="">
   <PopoverTrigger asChild>
     <Button
+      type="button"
       variant="outline"
       role="combobox"
       aria-expanded={openC}
@@ -695,6 +688,7 @@ const PatientForm = () => {
       <Popover open={openS} onOpenChange={setOpenS} className="">
   <PopoverTrigger asChild>
     <Button
+      type="button"
       variant="outline"
       role="combobox"
       aria-expanded={openS}
@@ -918,7 +912,14 @@ const PatientForm = () => {
         </form>
       </div>
 
-      <AddDoctorModal isOpen={isAddDoctorModalOpen} onClose={handleCloseModal} />
+      <AddDoctorModal
+        isOpen={isAddDoctorModalOpen}
+        onClose={handleCloseModal}
+        onDoctorAdded={(newDoc) => {
+          setFormData((prev) => ({ ...prev, referredBy: newDoc._id }));
+          setSelectedDoctorLabel(newDoc.name || "");
+        }}
+      />
       </div>
     </div>
   );

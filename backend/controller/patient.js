@@ -3,6 +3,7 @@ const DoctorDB = require("../Model/Doctor");
 const Order = require("../Model/Order");
 const mongoose = require("mongoose");
 const { parseISTDateBoundary } = require("../utils/istDate");
+const { getOrCreateCanonicalNoneDoctor, isStrictObjectIdString } = require("../utils/doctorReference");
 
 const AddPatient = async (req, res) => {
   const { name, age, gender, address, phoneNo } = req.body;
@@ -150,18 +151,12 @@ const getPatientsByDoctorAndDate = async (req, res) => {
     let doctorMatch;
 
     if (doctorId === "0" || String(doctorId).toLowerCase() === "none") {
-      const noneDoc = await DoctorDB.findOne({ name: /^None$/i });
-      const noneMatches = [0, "0", "none"];
-      if (noneDoc) {
-        noneMatches.push(noneDoc._id, String(noneDoc._id));
-      }
-      doctorMatch = { $in: noneMatches };
+      const noneDoc = await getOrCreateCanonicalNoneDoctor();
+      doctorMatch = noneDoc._id;
+    } else if (isStrictObjectIdString(String(doctorId || ""))) {
+      doctorMatch = new mongoose.Types.ObjectId(String(doctorId).trim());
     } else {
-      const matches = [doctorId, String(doctorId)];
-      if (mongoose.Types.ObjectId.isValid(doctorId)) {
-        matches.push(new mongoose.Types.ObjectId(doctorId));
-      }
-      doctorMatch = { $in: matches };
+      return res.status(400).json({ message: "Invalid doctorId parameter." });
     }
 
     const patients = await Order.find({

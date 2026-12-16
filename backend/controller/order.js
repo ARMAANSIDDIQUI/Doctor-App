@@ -8,6 +8,11 @@ const {
     parseISTDateBoundary,
     getISTMonthRange,
 } = require('../utils/istDate');
+const {
+    resolveDoctorReference,
+    getOrCreateCanonicalNoneDoctor,
+    isStrictObjectIdString,
+} = require('../utils/doctorReference');
 
 const dateOperationQueues = new Map();
 
@@ -106,34 +111,17 @@ const PlaceOrder = async (req, res) => {
             online = 0, cash = 0,
         } = req.body;
 
-        // Use the value from the request body which may be an ID string, 'none', or null/undefined
-        const referredByFromRequest = req.body.referredBy;
-        let referredByDoctorId = null;
-
-        // --- STEP 1: RESOLVE THE REFERRED BY ID ---
-        const NONE_DOCTOR_NAME = 'None';
-        let noneDoctor = await DoctorDB.findOne({ name: /^None$/i });
-
-        if (!noneDoctor) {
-            console.log(`Creating placeholder doctor: ${NONE_DOCTOR_NAME}`);
-            noneDoctor = await DoctorDB.create({
-                name: NONE_DOCTOR_NAME,
-                phoneNo: 0,
-                address: 'N/A',
-                referralFee: 0,
-                totalCommission: 0,
+        // --- STEP 1: RESOLVE & VALIDATE THE REFERRED BY DOCTOR ID ---
+        const resolved = await resolveDoctorReference(req.body.referredBy, {
+            allowEmptyAsNone: true,
+            requireExisting: true,
+        });
+        if (!resolved.ok) {
+            return res.status(resolved.status).json({
+                message: resolved.message,
             });
         }
-
-        // Determine the final doctor ID:
-        if (!referredByFromRequest || String(referredByFromRequest).toLowerCase() === 'none' || String(referredByFromRequest) === '0') {
-            referredByDoctorId = noneDoctor._id;
-        } else if (mongoose.Types.ObjectId.isValid(referredByFromRequest)) {
-            referredByDoctorId = new mongoose.Types.ObjectId(referredByFromRequest);
-        } else {
-            referredByDoctorId = noneDoctor._id;
-            console.warn(`Invalid non-ObjectId referredBy value received: ${referredByFromRequest}. Assigning to 'None'.`);
-        }
+        const referredByDoctorId = resolved.doctorId;
 
         // --- STEP 2 & STEP 4: GENERATE SERIAL NUMBER ATOMICALLY (IST) & SAVE ORDER ---
         const todayString = getISTDateParts(new Date()).ddMMyyyy;
@@ -181,9 +169,9 @@ const PlaceOrder = async (req, res) => {
         });
 
         // --- STEP 3: UPDATE COMMISSION (Only after order save succeeds & NOT 'None' Doctor) ---
-        const commission = referralFee - discount;
+        const commission = (Number(referralFee) || 0) - (Number(discount) || 0);
 
-        if (commission > 0 && String(referredByDoctorId) !== String(noneDoctor._id)) {
+        if (commission > 0 && !resolved.isNone) {
             const doctor = await DoctorDB.findById(referredByDoctorId);
             if (doctor) {
                 doctor.totalCommission = (doctor.totalCommission || 0) + commission;
@@ -192,6 +180,8 @@ const PlaceOrder = async (req, res) => {
                 console.warn(`Doctor ID ${referredByDoctorId} not found. Commission skipped.`);
             }
         }
+
+        await savedOrder.populate('referredBy');
 
         res.status(201).json({
             message: 'Order placed successfully',
@@ -256,7 +246,8 @@ const fetchAllOrder = async (req, res) => {
 const EditOrder = async (req, res) => {
     try {
         const { orderId } = req.params;
-        const updateData = req.body;
+        const updateData = { ...req.body };
+        delete updateData._id;
 
         const existingOrder = await Order.findById(orderId);
         if (!existingOrder) {
@@ -265,26 +256,79 @@ const EditOrder = async (req, res) => {
             });
         }
 
-        // Adjust doctor commission if discount changed
-        const noneDoctor = await DoctorDB.findOne({ name: /^None$/i });
-        const isNone = noneDoctor && String(existingOrder.referredBy) === String(noneDoctor._id);
-        const isReferredByValid = existingOrder.referredBy && !isNone && String(existingOrder.referredBy).toLowerCase() !== 'none';
+        const noneDoctor = await getOrCreateCanonicalNoneDoctor();
+        const oldDoctorIdStr = existingOrder.referredBy
+            ? String(existingOrder.referredBy)
+            : String(noneDoctor._id);
+        const oldIsNone = oldDoctorIdStr === String(noneDoctor._id);
 
-        if (isReferredByValid && 'discount' in updateData && updateData.discount !== existingOrder.discount) {
-            const doctor = await DoctorDB.findById(existingOrder.referredBy);
-            if (doctor) {
-                const oldCommission = Math.max(0, (existingOrder.referralFee || 0) - (existingOrder.discount || 0));
-                const newCommission = Math.max(0, (existingOrder.referralFee || 0) - (updateData.discount || 0));
-                doctor.totalCommission = Math.max(0, (doctor.totalCommission || 0) + (newCommission - oldCommission));
-                await doctor.save();
+        if ('referredBy' in updateData) {
+            const resolved = await resolveDoctorReference(updateData.referredBy, {
+                allowEmptyAsNone: true,
+                requireExisting: true,
+            });
+            if (!resolved.ok) {
+                return res.status(resolved.status).json({
+                    message: resolved.message,
+                });
+            }
+            updateData.referredBy = resolved.doctorId;
+        }
+
+        const newDoctorIdStr = ('referredBy' in updateData)
+            ? String(updateData.referredBy)
+            : oldDoctorIdStr;
+        const newIsNone = newDoctorIdStr === String(noneDoctor._id);
+
+        // Adjust doctor commissions if referredBy, referralFee, or discount changed
+        const oldReferralFee = Number(existingOrder.referralFee) || 0;
+        const oldDiscount = Number(existingOrder.discount) || 0;
+        const oldCommission = Math.max(0, oldReferralFee - oldDiscount);
+
+        const newReferralFee = 'referralFee' in updateData
+            ? (Number(updateData.referralFee) || 0)
+            : oldReferralFee;
+        const newDiscount = 'discount' in updateData
+            ? (Number(updateData.discount) || 0)
+            : oldDiscount;
+        const newCommission = Math.max(0, newReferralFee - newDiscount);
+
+        if (oldDoctorIdStr === newDoctorIdStr) {
+            if (!oldIsNone && newCommission !== oldCommission && isStrictObjectIdString(oldDoctorIdStr)) {
+                const doctor = await DoctorDB.findById(oldDoctorIdStr);
+                if (doctor) {
+                    doctor.totalCommission = Math.max(
+                        0,
+                        (doctor.totalCommission || 0) + (newCommission - oldCommission)
+                    );
+                    await doctor.save();
+                }
+            }
+        } else {
+            if (!oldIsNone && oldCommission > 0 && isStrictObjectIdString(oldDoctorIdStr)) {
+                const oldDoctor = await DoctorDB.findById(oldDoctorIdStr);
+                if (oldDoctor) {
+                    oldDoctor.totalCommission = Math.max(
+                        0,
+                        (oldDoctor.totalCommission || 0) - oldCommission
+                    );
+                    await oldDoctor.save();
+                }
+            }
+            if (!newIsNone && newCommission > 0 && isStrictObjectIdString(newDoctorIdStr)) {
+                const newDoctor = await DoctorDB.findById(newDoctorIdStr);
+                if (newDoctor) {
+                    newDoctor.totalCommission = (newDoctor.totalCommission || 0) + newCommission;
+                    await newDoctor.save();
+                }
             }
         }
 
-        // Update the order with new data
+        // Update the order with new data and return populated doctor reference
         const updatedOrder = await Order.findByIdAndUpdate(orderId, updateData, {
             new: true,
             runValidators: true,
-        });
+        }).populate('referredBy');
 
         res.status(200).json({
             message: 'Order updated successfully',
@@ -326,12 +370,13 @@ const DeleteOrder = async (req, res) => {
 
             // Revert doctor commission upon deleting the order
             if (existing.referredBy) {
-                const noneDoctor = await DoctorDB.findOne({ name: /^None$/i });
-                const isNone = noneDoctor && String(existing.referredBy) === String(noneDoctor._id);
-                if (!isNone && String(existing.referredBy).toLowerCase() !== 'none') {
+                const noneDoctor = await getOrCreateCanonicalNoneDoctor();
+                const refIdStr = String(existing.referredBy);
+                const isNone = String(noneDoctor._id) === refIdStr;
+                if (!isNone && isStrictObjectIdString(refIdStr)) {
                     const commission = (existing.referralFee || 0) - (existing.discount || 0);
                     if (commission > 0) {
-                        const doctor = await DoctorDB.findById(existing.referredBy);
+                        const doctor = await DoctorDB.findById(refIdStr);
                         if (doctor) {
                             doctor.totalCommission = Math.max(0, (doctor.totalCommission || 0) - commission);
                             await doctor.save();
@@ -494,13 +539,12 @@ const getOrdersWithFilters = async (req, res) => {
 
         const conditions = [];
 
-        // 1. Doctor filter (supports both ObjectId and string matches)
+        // 1. Doctor filter (strict ObjectId match for Schema.Types.ObjectId)
         if (referredBy && referredBy !== 'none' && referredBy !== 'all') {
-            const matchIds = [referredBy, String(referredBy)];
-            if (mongoose.Types.ObjectId.isValid(referredBy)) {
-                matchIds.push(new mongoose.Types.ObjectId(referredBy));
+            if (!isStrictObjectIdString(String(referredBy))) {
+                return res.status(400).json({ message: 'Invalid referredBy doctor ID.' });
             }
-            conditions.push({ referredBy: { $in: matchIds } });
+            conditions.push({ referredBy: new mongoose.Types.ObjectId(String(referredBy).trim()) });
         }
 
         // 2. Search query conditions (patient name, serialNo, doctor name)

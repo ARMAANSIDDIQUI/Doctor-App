@@ -4,7 +4,7 @@ import { fetchDoctors } from '../../store/doctor';
 import { X } from 'lucide-react'; // Import the cross icon from Lucide
 import api from '@/common/axios';
 
-const AddDoctorModal = ({ isOpen, onClose }) => {
+const AddDoctorModal = ({ isOpen, onClose, onDoctorAdded }) => {
     const dispatch = useDispatch();
     const [formData, setFormData] = useState({
         name: '',
@@ -31,6 +31,7 @@ const AddDoctorModal = ({ isOpen, onClose }) => {
         };
         try {
             const response = await api.post('/doctor/add', updatedFormData);
+            const createdDoctor = response.data?.doctor;
             setFormData({
                 name: '',
                 phoneNo: '',
@@ -38,6 +39,9 @@ const AddDoctorModal = ({ isOpen, onClose }) => {
             });
             setMessage('Doctor added successfully!');
             dispatch(fetchDoctors()); // Fetch the latest list of doctors after adding a new one
+            if (createdDoctor && typeof onDoctorAdded === 'function') {
+                onDoctorAdded(createdDoctor);
+            }
             setTimeout(() => {
                 setMessage(""); // Clear the message after 2 seconds
                 onClose();

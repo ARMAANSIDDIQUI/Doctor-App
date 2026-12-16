@@ -27,13 +27,30 @@ export const fetchDoctors = createAsyncThunk(
 // Async thunk to fetch a doctor by ID
 export const fetchDoctorById = createAsyncThunk(
   'doctors/fetchDoctorById',
-  async (doctorId) => {
+  async (rawDoctorId) => {
+    const doctorId =
+      typeof rawDoctorId === 'object' && rawDoctorId !== null
+        ? rawDoctorId._id
+        : rawDoctorId;
+
+    if (
+      !doctorId ||
+      doctorId === 0 ||
+      String(doctorId) === '0' ||
+      String(doctorId).trim().toLowerCase() === 'none'
+    ) {
+      return { _id: 'none', name: 'None', isNone: true };
+    }
+
     try {
       const response = await api.get(`/doctor/${doctorId}`);
-      return response.data.doctor; // Assuming the data you need is the doctor's details
+      if (response.data?.doctor === 'none') {
+        return { _id: 'none', name: 'None', isNone: true };
+      }
+      return response.data.doctor;
     } catch (error) {
       console.error('Error fetching doctor by ID:', error);
-      return null; // Return null or an appropriate error message
+      return null;
     }
   }
 );
@@ -66,7 +83,11 @@ const doctorsSlice = createSlice({
     loading: false,
     error: null,
   },
-  reducers: {},
+  reducers: {
+    clearDoctorDetails: (state) => {
+      state.doctorDetails = null;
+    },
+  },
   extraReducers: (builder) => {
     builder
       // Fetching all doctors
@@ -113,4 +134,5 @@ const doctorsSlice = createSlice({
   },
 });
 
+export const { clearDoctorDetails } = doctorsSlice.actions;
 export default doctorsSlice.reducer;

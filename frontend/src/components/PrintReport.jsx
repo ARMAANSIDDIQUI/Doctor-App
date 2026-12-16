@@ -10,6 +10,14 @@ import { StandardFonts } from 'pdf-lib';
 import { useModal } from '../context/ModalContext';
 import { formatDateDDMMYYYY } from '@/lib/dateUtils';
 import Loader from '@/components/ui/Loader';
+import api from '@/common/axios';
+import {
+    extractDoctorId,
+    isNoneReference,
+    resolveDoctorFromOrder,
+    getDoctorDisplayName,
+    formatDoctorForPdf,
+} from '@/lib/doctorUtils';
 
 const PrintReport = () => {
     const { showAlert } = useModal();
@@ -17,6 +25,7 @@ const PrintReport = () => {
     const navigate = useNavigate();
 
     const doctorDetails = useSelector((state) => state.doctors.doctorDetails);
+    const doctors = useSelector((state) => state.doctors.doctors);
     const orderDetails = useSelector((state) => state.order.orderDetails);
     const [editOrderData, setEditOrderData] = useState(null);
     const [loading, setLoading] = useState(false);
@@ -26,14 +35,28 @@ const PrintReport = () => {
 
     useEffect(() => {
         if (orderDetails?.referredBy) {
-            // Ensure you're passing a string ID, not an object.
-            const doctorId = orderDetails.referredBy?._id || orderDetails.referredBy;
-            if (doctorId && doctorId !== '0' && doctorId !== 'none') {
+            const hasPopulatedName =
+                typeof orderDetails.referredBy === 'object' &&
+                Boolean(orderDetails.referredBy?.name);
+            const doctorId = extractDoctorId(orderDetails.referredBy);
+            if (!hasPopulatedName && doctorId && !isNoneReference(doctorId, doctors)) {
                 dispatch(fetchDoctorById(doctorId));
             }
         }
         setLocalOrderDetails(orderDetails);
-    }, [dispatch, orderDetails]);
+    }, [dispatch, orderDetails, doctors]);
+
+    const resolvedDoctor = resolveDoctorFromOrder(
+        localOrderDetails,
+        doctors,
+        doctorDetails
+    );
+    const rawDoctorId = extractDoctorId(localOrderDetails?.referredBy);
+    const isDoctorLoading = Boolean(
+        rawDoctorId &&
+        !isNoneReference(rawDoctorId, doctors) &&
+        !resolvedDoctor
+    );
 
     const handleEditClick = (data) => {
         setEditOrderData(data); // Set the data to be edited
@@ -42,22 +65,23 @@ const PrintReport = () => {
     const handleEditSubmit = async (formData) => {
         try {
             const orderId = editOrderData._id;
-            // The frontend now consistently sends the referredBy field as a string ID.
-            const updatedData = { ...formData, referredBy: formData.referredBy || 'none' };
+            const updatedData = { ...formData };
             const action = await dispatch(updateOrder({ orderId, updatedData }));
 
             if (action.type === 'order/updateOrder/fulfilled') {
-                console.log('Order updated successfully:', action.payload);
                 const updatedOrder = action.payload;
 
-                // CRITICAL FIX: Re-fetch the doctor's details for the updated order
-                const doctorId = updatedOrder.referredBy?._id || updatedOrder.referredBy;
-                if (doctorId && doctorId !== '0' && doctorId !== 'none') {
+                // Re-fetch doctor details only if backend response wasn't already populated
+                const hasPopulatedName =
+                    typeof updatedOrder?.referredBy === 'object' &&
+                    Boolean(updatedOrder.referredBy?.name);
+                const doctorId = extractDoctorId(updatedOrder?.referredBy);
+                if (!hasPopulatedName && doctorId && !isNoneReference(doctorId, doctors)) {
                     dispatch(fetchDoctorById(doctorId));
                 }
-                
+
                 // Update local state to force the UI to refresh
-                setLocalOrderDetails(updatedOrder); 
+                setLocalOrderDetails(updatedOrder);
                 setEditOrderData(null); // Close modal
             } else {
                 console.error('Failed to update order:', action.payload);
@@ -95,6 +119,18 @@ const PrintReport = () => {
 
             const finalAmount = localOrderDetails.fees - (localOrderDetails.discount || 0);
 
+            let finalDoctor = resolvedDoctor;
+            if (!finalDoctor && rawDoctorId && !isNoneReference(rawDoctorId, doctors)) {
+                try {
+                    const docRes = await api.get(`/doctor/${rawDoctorId}`);
+                    if (docRes.data?.doctor && docRes.data.doctor !== 'none') {
+                        finalDoctor = docRes.data.doctor;
+                    }
+                } catch (err) {
+                    console.error('Fallback doctor fetch failed before PDF generation:', err);
+                }
+            }
+
             const fields = [
                 { label: 'Date', value: formatDateDDMMYYYY(localOrderDetails.createdAt) },
                 { label: 'S.No', value: localOrderDetails.serialNo },
@@ -105,7 +141,7 @@ const PrintReport = () => {
                 { label: 'Phone No', value: localOrderDetails.phoneNo },
                 { label: 'Category', value: localOrderDetails.category },
                 { label: 'SubCategory', value: localOrderDetails.subcategory, isHighlighted: true },
-                { label: 'Referred By', value: doctorDetails ? "Dr. " + doctorDetails.name : "N/A" },
+                { label: 'Referred By', value: formatDoctorForPdf(finalDoctor) },
                 { label: 'Fees', value: localOrderDetails.fees },
                 localOrderDetails.discount > 0 && { label: 'Discount', value: localOrderDetails.discount },
                 // Added new fields to align with new logic and feature online + cash- Armaan Siddiqui
@@ -240,9 +276,10 @@ const PrintReport = () => {
                     <p><strong className="text-gray-700">Gender:</strong> {localOrderDetails.gender}</p>
                     <p><strong className="text-gray-700">Patient Address:</strong> {localOrderDetails.address}</p>
                     <p><strong className="text-gray-700">Patient Phone No:</strong> {localOrderDetails.phoneNo}</p>
-                    {doctorDetails && doctorDetails !== 0 && (
-                        <p><strong className="text-gray-700">Doctor Referred By:</strong> {doctorDetails.name}</p>
-                    )}
+                    <p>
+                        <strong className="text-gray-700">Doctor Referred By:</strong>{' '}
+                        {isDoctorLoading ? 'Loading...' : getDoctorDisplayName(resolvedDoctor)}
+                    </p>
                 </div>
 
                 <div className="relative bg-gray-50 p-4 rounded-lg shadow-sm">
@@ -275,10 +312,16 @@ const PrintReport = () => {
 
             <button
                 onClick={generatePdf}
-                disabled={loading}
+                disabled={loading || isDoctorLoading}
                 className="w-full mt-6 py-3 px-6 bg-green-500 text-white rounded-lg text-lg hover:bg-green-600 transition-all duration-300 disabled:opacity-60"
             >
-                {loading ? <Loader variant="inline" size="sm" light message="Generating PDF..." /> : 'Generate PDF'}
+                {loading ? (
+                    <Loader variant="inline" size="sm" light message="Generating PDF..." />
+                ) : isDoctorLoading ? (
+                    <Loader variant="inline" size="sm" light message="Loading doctor details..." />
+                ) : (
+                    'Generate PDF'
+                )}
             </button>
 
             {editOrderData && (

@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/popover";
 import TableScrollContainer from "@/components/ui/TableScrollContainer";
 import Loader from "@/components/ui/Loader";
+import { resolveDoctorFromOrder, getDoctorDisplayName } from "@/lib/doctorUtils";
 
 const MonthlyReport = () => {
     const { showAlert } = useModal();
@@ -128,18 +129,16 @@ const MonthlyReport = () => {
         const NONE_DOCTOR_PLACEHOLDER = { _id: 'NONE_GROUP', name: 'None', phoneNo: 'N/A', address: 'N/A' };
 
         return Object.values(paginatedOrders.reduce((acc, order) => {
-            const doctorId = order.referredBy?._id;
-            if (doctorId) {
-                if (!acc[doctorId]) { acc[doctorId] = { doctor: order.referredBy, orders: [] }; }
-                acc[doctorId].orders.push(order);
-            } else {
-                const noneKey = NONE_DOCTOR_PLACEHOLDER._id;
-                if (!acc[noneKey]) { acc[noneKey] = { doctor: NONE_DOCTOR_PLACEHOLDER, orders: [] }; }
-                acc[noneKey].orders.push(order);
+            const resolvedDoc = resolveDoctorFromOrder(order, doctors);
+            const doctorId = resolvedDoc?._id && !resolvedDoc?.isNone ? String(resolvedDoc._id) : NONE_DOCTOR_PLACEHOLDER._id;
+            const doctorObj = resolvedDoc && !resolvedDoc.isNone ? resolvedDoc : NONE_DOCTOR_PLACEHOLDER;
+            if (!acc[doctorId]) {
+                acc[doctorId] = { doctor: doctorObj, orders: [] };
             }
+            acc[doctorId].orders.push(order);
             return acc;
         }, {}));
-    }, [paginatedOrders]);
+    }, [paginatedOrders, doctors]);
 
     const categoryNameSet = useMemo(
         () => new Set(categories.map((c) => String(c.name || "").trim().toLowerCase())),
@@ -207,9 +206,9 @@ const MonthlyReport = () => {
             referredBy: selectedDoctor !== "all" ? selectedDoctor : undefined,
         };
 
-        if (startDate && endDate) {
-            params.startDate = startDate;
-            params.endDate = endDate;
+        if (startDate || endDate) {
+            if (startDate) params.startDate = startDate;
+            if (endDate) params.endDate = endDate;
         } else {
             const { start, end } = getISTMonthBounds(0);
             params.startDate = start;
@@ -231,7 +230,7 @@ const MonthlyReport = () => {
         const params = getDownloadParams();
         
         const token = localStorage.getItem("token") || localStorage.getItem("authToken");
-        worker.postMessage({ params, reportType, categories, token });
+        worker.postMessage({ params, reportType, categories, doctors, token });
 
         worker.onmessage = (event) => {
             const { status, data, fileName, message: workerMessage } = event.data;
@@ -390,7 +389,7 @@ const MonthlyReport = () => {
                                             {filteredDoctors.map((doctor) => (
                                                 <CommandItem
                                                     key={doctor._id}
-                                                    value={doctor.name} 
+                                                    value={`${doctor.name} ${doctor._id}`}
                                                     onSelect={() => {
                                                         handleDoctorChange(doctor._id);
                                                         setOpenDoctorPopover(false);
@@ -587,14 +586,15 @@ const MonthlyReport = () => {
                                 group.orders.map((order) => {
                                     const orderCatNormalized = String(order.category || "").trim().toLowerCase();
                                     const isUnknownCategory = !orderCatNormalized || !categoryNameSet.has(orderCatNormalized);
+                                    const resolvedDoc = resolveDoctorFromOrder(order, doctors);
                                     return (
                                     <tr key={order._id} className="hover:bg-slate-50/80 dark:hover:bg-slate-700/40 transition-colors">
                                         <td className="py-3.5 px-4 font-mono font-bold text-slate-900 dark:text-white">{order.serialNo}</td>
                                         <td className="py-3.5 px-4 text-xs text-slate-500 dark:text-slate-400">{formatDateDDMMYYYY(order.createdAt)}</td>
                                         <td className="py-3.5 px-4 font-semibold text-slate-900 dark:text-white">{order.name || "Unknown"}</td>
-                                        <td className="py-3.5 px-4 font-semibold text-indigo-700 dark:text-amber-400">{order.referredBy?.name || "Unknown"}</td>
-                                        <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300 text-xs">{order.referredBy?.phoneNo || "N/A"}</td>
-                                        <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300 text-xs">{order.referredBy?.address || "N/A"}</td>
+                                        <td className="py-3.5 px-4 font-semibold text-indigo-700 dark:text-amber-400">{getDoctorDisplayName(resolvedDoc)}</td>
+                                        <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300 text-xs">{resolvedDoc?.phoneNo || "N/A"}</td>
+                                        <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300 text-xs">{resolvedDoc?.address || "N/A"}</td>
                                         <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300 text-xs">{order.placedBy || "N/A"}</td>
                                         {categories.map((category) => (
                                             <td key={category._id} className="py-3.5 px-4">

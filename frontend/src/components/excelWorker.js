@@ -105,6 +105,36 @@
 // // Your API MUST support `page` and `limit` query parameters for this to work.
 // const PAGE_LIMIT = 10000;
 
+const NONE_FALLBACK = { _id: "NONE_GROUP", name: "None", phoneNo: "N/A", address: "N/A", isNone: true };
+
+/**
+ * Resolves a doctor object from a populated or unpopulated order.referredBy field.
+ */
+function resolveOrderDoctor(order, doctorById) {
+    const ref = order?.referredBy;
+    if (ref && typeof ref === "object" && ref.name) {
+        if (/^none$/i.test(String(ref.name).trim())) {
+            return { ...ref, name: "None", isNone: true };
+        }
+        return ref;
+    }
+    const refId =
+        ref && typeof ref === "object"
+            ? String(ref._id || ref.id || "")
+            : String(ref || "").trim();
+    if (!refId || refId === "0" || refId.toLowerCase() === "none") {
+        return NONE_FALLBACK;
+    }
+    const matched = doctorById.get(refId);
+    if (matched) {
+        if (/^none$/i.test(String(matched.name || "").trim())) {
+            return { ...matched, name: "None", isNone: true };
+        }
+        return matched;
+    }
+    return NONE_FALLBACK;
+}
+
 // /**
 //  * Processes a chunk of orders for the 'detailed' report and appends them to the worksheet.
 //  */
@@ -282,6 +312,36 @@ import { formatDateDDMMYYYY } from "@/lib/dateUtils";
 
 const PAGE_LIMIT = 10000;
 
+const NONE_FALLBACK = { _id: "NONE_GROUP", name: "None", phoneNo: "N/A", address: "N/A", isNone: true };
+
+/**
+ * Resolves a doctor object from a populated or unpopulated order.referredBy field.
+ */
+function resolveOrderDoctor(order, doctorById) {
+    const ref = order?.referredBy;
+    if (ref && typeof ref === "object" && ref.name) {
+        if (/^none$/i.test(String(ref.name).trim())) {
+            return { ...ref, name: "None", isNone: true };
+        }
+        return ref;
+    }
+    const refId =
+        ref && typeof ref === "object"
+            ? String(ref._id || ref.id || "")
+            : String(ref || "").trim();
+    if (!refId || refId === "0" || refId.toLowerCase() === "none") {
+        return NONE_FALLBACK;
+    }
+    const matched = doctorById.get(refId);
+    if (matched) {
+        if (/^none$/i.test(String(matched.name || "").trim())) {
+            return { ...matched, name: "None", isNone: true };
+        }
+        return matched;
+    }
+    return NONE_FALLBACK;
+}
+
 /**
  * Safely escapes a field for CSV format.
  */
@@ -296,15 +356,15 @@ const csvSafe = (field) => {
 /**
  * Converts a single order object into a CSV row string (for detailed report).
  */
-function getDetailedRow(order, categories, currentSerialNo) {
-    const doctor = order.referredBy || {};
+function getDetailedRow(order, categories, currentSerialNo, doctorById) {
+    const doctor = resolveOrderDoctor(order, doctorById);
     const totalCommission = (order.referralFee || 0) - (order.discount || 0);
 
     const row = [
         currentSerialNo,
         formatDateDDMMYYYY(order.createdAt),
         csvSafe(order.name || "Unknown"),
-        csvSafe(doctor.name || "Unknown"),
+        csvSafe(doctor.name || "None"),
         csvSafe(doctor.phoneNo || "N/A"),
         csvSafe(doctor.address || "N/A"),
         csvSafe(order.placedBy || "N/A"),
@@ -374,7 +434,10 @@ function createGroupedCSV(grouped) {
 
 // --- Main Worker Logic ---
 self.onmessage = async (event) => {
-    const { params, reportType, categories, token } = event.data;
+    const { params, reportType, categories, doctors = [], token } = event.data;
+    const doctorById = new Map(
+        (Array.isArray(doctors) ? doctors : []).map((d) => [String(d._id), d])
+    );
     console.log(`Worker started for report: ${reportType} with params:`, params);
 
     try {
@@ -424,14 +487,14 @@ self.onmessage = async (event) => {
                 if (reportType === 'detailed') {
                     let csvChunk = "";
                     for (const order of chunkOrders) {
-                        csvChunk += getDetailedRow(order, categories, serialNoCounter);
+                        csvChunk += getDetailedRow(order, categories, serialNoCounter, doctorById);
                         serialNoCounter++;
                     }
                     fileContent += csvChunk;
                 } else if (reportType === 'grouped') {
                     chunkOrders.forEach(order => {
-                        const doctorId = order.referredBy?._id || "unreferred";
-                        const doctor = order.referredBy || { name: "Unknown", phoneNo: "N/A", address: "N/A" };
+                        const doctor = resolveOrderDoctor(order, doctorById);
+                        const doctorId = doctor._id && !doctor.isNone ? String(doctor._id) : "NONE_GROUP";
                         if (!grouped[doctorId]) {
                             grouped[doctorId] = { doctor, orders: [] };
                         }

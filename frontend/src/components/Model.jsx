@@ -2,26 +2,50 @@ import React, { useEffect } from "react";
 import { formatDateDDMMYYYY } from "@/lib/dateUtils";
 import { fetchDoctorById } from "../store/doctor";
 import { useDispatch, useSelector } from 'react-redux';
+import {
+  extractDoctorId,
+  isNoneReference,
+  resolveDoctorFromOrder,
+  getDoctorDisplayName,
+} from "@/lib/doctorUtils";
 
 const Modal = ({ isOpen, onClose, selectedOrder }) => {
   const dispatch = useDispatch();
 
-  // Get doctor details and subcategory from the Redux store
+  // Get doctor details and doctors list from the Redux store
   const doctorDetails = useSelector((state) => state.doctors.doctorDetails);
-  const { subcategory, loading } = useSelector((state) => state.subcategory);
+  const doctors = useSelector((state) => state.doctors.doctors);
 
   useEffect(() => {
-    if (!selectedOrder) return;
+    if (!isOpen || !selectedOrder) return;
 
-    // Fetch doctor details if referredBy is not 0
-    if (selectedOrder.referredBy !== 0) {
-      dispatch(fetchDoctorById(selectedOrder.referredBy));
+    const hasPopulatedName =
+      typeof selectedOrder.referredBy === "object" &&
+      Boolean(selectedOrder.referredBy?.name);
+    const doctorId = extractDoctorId(selectedOrder.referredBy);
+
+    if (!hasPopulatedName && doctorId && !isNoneReference(doctorId, doctors)) {
+      dispatch(fetchDoctorById(doctorId));
     }
-  }, [dispatch, selectedOrder]);
+  }, [dispatch, isOpen, selectedOrder, doctors]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !selectedOrder) return null;
 
-  const doctorName = selectedOrder.referredBy === 0 || !doctorDetails ? "None" : doctorDetails?.name;
+  const resolvedDoctor = resolveDoctorFromOrder(
+    selectedOrder,
+    doctors,
+    doctorDetails
+  );
+  const rawDoctorId = extractDoctorId(selectedOrder.referredBy);
+  const isDoctorLoading = Boolean(
+    rawDoctorId &&
+    !isNoneReference(rawDoctorId, doctors) &&
+    !resolvedDoctor
+  );
+  const isNone = isNoneReference(resolvedDoctor || selectedOrder.referredBy, doctors);
+  const doctorName = isDoctorLoading
+    ? "Loading..."
+    : getDoctorDisplayName(resolvedDoctor);
 
   return (
     <div className="fixed inset-0 bg-gray-500 bg-opacity-50 flex justify-center items-center z-50 overflow-auto">
@@ -46,7 +70,7 @@ const Modal = ({ isOpen, onClose, selectedOrder }) => {
             <p><strong className="font-medium">Fees:</strong> {selectedOrder.fees}</p>
             <p><strong className="font-medium">Discount:</strong> {selectedOrder.discount}</p>
             <p><strong className="font-medium">Final Payment:</strong> {selectedOrder.finalPayment}</p>
-            {selectedOrder.referredBy !== 0 && (
+            {!isNone && (
               <p><strong className="font-medium">Doctor Commission:</strong> {selectedOrder.referralFee - selectedOrder.discount}</p>
             )}
             <p><strong className="font-medium">Payment Mode:</strong> {selectedOrder.paymentMode}</p>

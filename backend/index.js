@@ -10,7 +10,7 @@ const path = require("path");
 require("dotenv").config();
 // require("dotenv").config({ path: ".env.production" });
 const { generateExcelReport } = require("./controller/generateExcel");
-const { runStartupIntegrityCheck } = require("./startupCheck");
+const { runStartupIntegrityCheck, ensureStartupIntegrityCheck } = require("./startupCheck");
 const { formatISTDate, formatISTDateTime, getISTDateParts } = require("./utils/istDate");
 
 // Importing Routes
@@ -63,9 +63,10 @@ const connectDB = async () => {
         socketTimeoutMS: 20000,
         maxPoolSize: 10,
       })
-      .then((mongooseInstance) => {
+      .then(async (mongooseInstance) => {
         console.log("MongoDB connected");
         dbCache.conn = mongooseInstance.connection;
+        await ensureStartupIntegrityCheck();
         return dbCache.conn;
       })
       .catch((error) => {
@@ -142,34 +143,38 @@ app.get("*", (req, res) => {
   res.sendFile(path.join(__dirname, "dist", "index.html"));
 });
 
-// Non-serverless runtime setup (long-running Node server only)
-if (!process.env.VERCEL) {
-  connectDB()
-    .then(async () => {
-      await runStartupIntegrityCheck();
-    })
-    .catch((error) => console.error("Error connecting to MongoDB:", error));
+// Database startup, scheduled maintenance jobs, and server startup (Render / Node)
+connectDB().catch((error) => console.error("Error connecting to MongoDB:", error));
 
-  // Scheduled Job to Generate Excel Report on the Last Day of Each Month at 11:55 PM IST
-  nodeSchedule.scheduleJob({ rule: "55 23 28-31 * *", tz: "Asia/Kolkata" }, async () => {
-    const parts = getISTDateParts(new Date());
-    const lastDayOfMonth = new Date(Date.UTC(parts.year, parts.month, 0)).getUTCDate();
+// Daily Scheduled Job to Auto-Heal Any Corrupt/Orphan Doctor References at 12:05 AM IST
+nodeSchedule.scheduleJob({ rule: "5 0 * * *", tz: "Asia/Kolkata" }, async () => {
+  try {
+    await connectDB();
+    await runStartupIntegrityCheck();
+  } catch (error) {
+    console.error("Error during scheduled DB integrity check:", error);
+  }
+});
 
-    if (parts.day === lastDayOfMonth) {
-      try {
-        console.log("Generating Excel Report...");
-        const filePath = await generateExcelReport();
-        console.log("Excel Report Generated:", filePath);
-      } catch (error) {
-        console.error("Error during Excel Report Generation:", error);
-      }
+// Scheduled Job to Generate Excel Report on the Last Day of Each Month at 11:55 PM IST
+nodeSchedule.scheduleJob({ rule: "55 23 28-31 * *", tz: "Asia/Kolkata" }, async () => {
+  const parts = getISTDateParts(new Date());
+  const lastDayOfMonth = new Date(Date.UTC(parts.year, parts.month, 0)).getUTCDate();
+
+  if (parts.day === lastDayOfMonth) {
+    try {
+      console.log("Generating Excel Report...");
+      const filePath = await generateExcelReport();
+      console.log("Excel Report Generated:", filePath);
+    } catch (error) {
+      console.error("Error during Excel Report Generation:", error);
     }
-  });
+  }
+});
 
-  // Start the Server
-  app.listen(PORT, () => {
-    console.log(`Backend running on port ${PORT}`);
-  });
-}
+// Start the Server
+app.listen(PORT, () => {
+  console.log(`Backend running on port ${PORT}`);
+});
 
 module.exports = app;

@@ -2,6 +2,7 @@ const DoctorDB = require("../Model/Doctor");
 const Order = require("../Model/Order");
 const Unbilled = require("../Model/Unbilled");
 const mongoose = require("mongoose");
+const { getOrCreateCanonicalNoneDoctor, isStrictObjectIdString } = require("../utils/doctorReference");
 
 const AddDoctor = async (req, res) => {
   const { name, phoneNo, address, totalCommission } = req.body;
@@ -30,6 +31,7 @@ const AddDoctor = async (req, res) => {
     res.status(200).json({
       success: true,
       message: "Doctor registration successful",
+      doctor: newDoctor,
     });
   } catch (e) {
     console.error("Error adding doctor:", e);
@@ -111,40 +113,19 @@ const DeleteDoctor = async (req, res) => {
       });
     }
 
-    // 2. Find or create the 'None' doctor placeholder
-    let noneDoctor = await DoctorDB.findOne({ name: /^None$/i });
-    if (!noneDoctor) {
-      console.log("Placeholder doctor 'None' not found. Creating a new one.");
-      noneDoctor = await DoctorDB.create({
-        name: "None",
-        phoneNo: "0",
-        address: "NA",
-        totalCommission: 0,
-      });
-      if (!noneDoctor) {
-        return res.status(500).json({
-          success: false,
-          message: "Failed to create placeholder doctor 'None'. Cannot proceed with deletion.",
-        });
-      }
-    }
-
+    // 2. Find or create the canonical 'None' doctor placeholder
+    const noneDoctor = await getOrCreateCanonicalNoneDoctor();
     const noneDoctorId = noneDoctor._id;
-
-    // Match both ObjectId and String versions of doctorId
-    const queryMatches = [doctorId, String(doctorId)];
-    if (mongoose.Types.ObjectId.isValid(doctorId)) {
-      queryMatches.push(new mongoose.Types.ObjectId(doctorId));
-    }
+    const doctorObjectId = new mongoose.Types.ObjectId(doctorId);
 
     // 3. Reassign orders and unbilled records associated with the doctor to 'None' doctor
-    await Order.updateMany(
-      { referredBy: { $in: queryMatches } },
+    await Order.collection.updateMany(
+      { referredBy: { $in: [doctorObjectId, String(doctorId)] } },
       { $set: { referredBy: noneDoctorId } }
     );
 
-    await Unbilled.updateMany(
-      { referredBy: { $in: queryMatches } },
+    await Unbilled.collection.updateMany(
+      { referredBy: { $in: [doctorObjectId, String(doctorId)] } },
       { $set: { referredBy: noneDoctorId } }
     );
 
@@ -177,6 +158,13 @@ const GetDoctorById = async (req, res) => {
       success: true,
       message: "Doctor selected none",
       doctor: "none",
+    });
+  }
+
+  if (!isStrictObjectIdString(String(doctorId || ""))) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid doctor ID format",
     });
   }
 

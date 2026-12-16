@@ -28,7 +28,7 @@ const OrderSchema = new mongoose.Schema(
             required : true,
         },
         referredBy : {
-            type: mongoose.Schema.Types.Mixed, // Reference to DoctorDB
+            type: mongoose.Schema.Types.ObjectId, // Reference to DoctorDB
             ref: "Doctor", // Target collection
             required: true        
         },

@@ -1,6 +1,6 @@
 const Unbilled = require('../Model/Unbilled');
-const DoctorDB = require('../Model/Doctor');
 const { getISTDateParts } = require('../utils/istDate');
+const { resolveDoctorReference } = require('../utils/doctorReference');
 
 const createUnbilled = async (req, res) => {
   try {
@@ -26,14 +26,15 @@ const createUnbilled = async (req, res) => {
     const random = Math.floor(Math.random() * 1000).toString().padStart(3, '0');
     const serialNo = `UB${ddMMyyyy}${random}`;
 
-    // Check if referredBy is valid and contains a doctor's ID
-    if (referredBy && referredBy !== '0' && referredBy.toLowerCase() !== 'none') {
-      const doctor = await DoctorDB.findById(referredBy);
-      if (!doctor) {
-        return res.status(404).json({
-          message: 'Referred doctor not found',
-        });
-      }
+    // Resolve and validate referring doctor into a true Doctor ObjectId
+    const resolved = await resolveDoctorReference(referredBy, {
+      allowEmptyAsNone: true,
+      requireExisting: true,
+    });
+    if (!resolved.ok) {
+      return res.status(resolved.status).json({
+        message: resolved.message,
+      });
     }
 
     // Create a new unbilled record
@@ -44,7 +45,7 @@ const createUnbilled = async (req, res) => {
       gender,
       address,
       phoneNo,
-      referredBy,
+      referredBy: resolved.doctorId,
       category,
       subcategory,
       fees,
@@ -55,8 +56,9 @@ const createUnbilled = async (req, res) => {
       placedBy,
     });
 
-    // Save the unbilled record
+    // Save and populate the unbilled record
     const savedUnbilled = await newUnbilled.save();
+    await savedUnbilled.populate('referredBy');
 
     // Send success response
     res.status(201).json({
@@ -76,7 +78,7 @@ const createUnbilled = async (req, res) => {
 const fetchUnbilledOrder = async (req, res) => {
   try {
     const { orderId } = req.params;
-    const order = await Unbilled.findById(orderId);
+    const order = await Unbilled.findById(orderId).populate('referredBy');
 
     if (!order) {
       return res.status(404).json({
@@ -99,7 +101,7 @@ const fetchUnbilledOrder = async (req, res) => {
 
 const fetchAllUnbilledOrder = async (req, res) => {
   try {
-    const orders = await Unbilled.find().sort({ createdAt: -1 });
+    const orders = await Unbilled.find().populate('referredBy').sort({ createdAt: -1 });
     res.status(200).json({
       message: 'All unbilled records fetched successfully',
       orders,
@@ -108,6 +110,49 @@ const fetchAllUnbilledOrder = async (req, res) => {
     console.error('Error fetching all unbilled records:', error);
     res.status(500).json({
       message: 'Error fetching all unbilled records',
+      error: error.message,
+    });
+  }
+};
+
+const updateUnbilledOrder = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const updateData = { ...req.body };
+    delete updateData._id;
+
+    if ('referredBy' in updateData) {
+      const resolved = await resolveDoctorReference(updateData.referredBy, {
+        allowEmptyAsNone: true,
+        requireExisting: true,
+      });
+      if (!resolved.ok) {
+        return res.status(resolved.status).json({
+          message: resolved.message,
+        });
+      }
+      updateData.referredBy = resolved.doctorId;
+    }
+
+    const updatedOrder = await Unbilled.findByIdAndUpdate(orderId, updateData, {
+      new: true,
+      runValidators: true,
+    }).populate('referredBy');
+
+    if (!updatedOrder) {
+      return res.status(404).json({
+        message: 'Unbilled record not found',
+      });
+    }
+
+    res.status(200).json({
+      message: 'Unbilled record updated successfully',
+      order: updatedOrder,
+    });
+  } catch (error) {
+    console.error('Error updating unbilled record:', error);
+    res.status(500).json({
+      message: 'Error updating unbilled record',
       error: error.message,
     });
   }
@@ -140,5 +185,6 @@ module.exports = {
   createUnbilled,
   fetchUnbilledOrder,
   fetchAllUnbilledOrder,
+  updateUnbilledOrder,
   DeleteUnbilledOrder
 };

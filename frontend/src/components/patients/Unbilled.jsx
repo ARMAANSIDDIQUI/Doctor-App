@@ -20,6 +20,7 @@ import { formatDateDDMMYYYY } from "@/lib/dateUtils";
 import { useModal } from "../../context/ModalContext";
 import TableScrollContainer from "@/components/ui/TableScrollContainer";
 import Loader from "@/components/ui/Loader";
+import { resolveDoctorFromOrder, getDoctorDisplayName } from "@/lib/doctorUtils";
 
 const Unbilled = () => {
   const { showConfirm } = useModal();
@@ -142,10 +143,11 @@ const Unbilled = () => {
   };
 
   const filteredOrders = orders.filter(order => {
-    const doctor = doctors.find(doc => doc._id === order.referredBy);
+    const doctor = resolveDoctorFromOrder(order, doctors);
+    const doctorDisplayName = getDoctorDisplayName(doctor);
     const matchesSearch = 
       order.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (doctor && doctor.name.toLowerCase().includes(searchQuery.toLowerCase())) ||
+      doctorDisplayName.toLowerCase().includes(searchQuery.toLowerCase()) ||
       order.serialNo.toLowerCase().includes(searchQuery.toLowerCase());
 
     if (!filterApplied) return matchesSearch;
@@ -291,7 +293,7 @@ const Unbilled = () => {
                   </tr>
                 ) : filteredOrders.length > 0 ? (
                   filteredOrders.map(order => {
-                    const doctor = doctors.find(doc => doc._id === order.referredBy);
+                    const doctor = resolveDoctorFromOrder(order, doctors);
                     return (
                       <tr key={order._id} className="hover:bg-slate-50/80 transition-colors">
                         <td className="py-3.5 px-4 text-center">
@@ -303,7 +305,7 @@ const Unbilled = () => {
                           />
                         </td>
                         <td className="py-3.5 px-4 font-mono font-bold text-slate-900">{order.serialNo}</td>
-                        <td className="py-3.5 px-4 font-semibold text-slate-800">{doctor ? doctor.name : "None"}</td>
+                        <td className="py-3.5 px-4 font-semibold text-slate-800">{getDoctorDisplayName(doctor)}</td>
                         <td className="py-3.5 px-4 text-slate-500 text-xs">{formatDateDDMMYYYY(order.createdAt)}</td>
                         <td className="py-3.5 px-4 font-semibold text-slate-900">{order.name}</td>
                         <td className="py-3.5 px-4">

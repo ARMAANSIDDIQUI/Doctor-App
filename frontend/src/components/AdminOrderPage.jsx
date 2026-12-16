@@ -24,6 +24,7 @@ import PrintReportModal from "./PrintReportModal";
 import { useModal } from "../context/ModalContext";
 import TableScrollContainer from "@/components/ui/TableScrollContainer";
 import Loader from "@/components/ui/Loader";
+import { resolveDoctorFromOrder, getDoctorDisplayName } from "@/lib/doctorUtils";
 
 const AdminOrdersPage = () => {
   const { showAlert, showConfirm } = useModal();
@@ -421,7 +422,7 @@ const AdminOrdersPage = () => {
                   </tr>
                 ) : paginatedOrders.length > 0 ? (
                   paginatedOrders.map((order) => {
-                    const doctor = order.referredBy;
+                    const resolvedDoctor = resolveDoctorFromOrder(order, doctors);
                     return (
                       <tr key={order._id} className="hover:bg-slate-50/80 transition-colors">
                         <td className="py-3.5 px-4 text-center">
@@ -433,7 +434,7 @@ const AdminOrdersPage = () => {
                           />
                         </td>
                         <td className="py-3.5 px-4 font-mono font-bold text-slate-900">{order.serialNo}</td>
-                        <td className="py-3.5 px-4 font-semibold text-indigo-700">{doctor ? doctor.name : "None"}</td>
+                        <td className="py-3.5 px-4 font-semibold text-indigo-700">{getDoctorDisplayName(resolvedDoctor)}</td>
                         <td className="py-3.5 px-4 text-slate-500 text-xs">
                           {formatDateDDMMYYYY(order.createdAt)}
                         </td>
@@ -451,7 +452,7 @@ const AdminOrdersPage = () => {
                             <Button size="sm" variant="secondary" onClick={() => handleEditOrder(order)}>Edit</Button>
                             <Button size="sm" variant="success" onClick={() => {
                               setPrintOrder(order);
-                              setPrintDoctor(order.referredBy);
+                              setPrintDoctor(resolvedDoctor || order.referredBy);
                               setShowPrintModal(true);
                             }}>Print</Button>
                             <Button size="sm" variant="destructive" onClick={() => handleDeleteOrder(order._id)}>Delete</Button>

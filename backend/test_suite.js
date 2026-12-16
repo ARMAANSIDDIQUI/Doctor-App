@@ -6,6 +6,7 @@ const axios = require('axios');
 
 // Import app
 const app = require('./index');
+const { runStartupIntegrityCheck } = require('./startupCheck');
 
 // Models
 const Admin = require('./Model/Admin');
@@ -294,6 +295,36 @@ async function runTests() {
     const createdOrder = res.data.order;
     const orderId = createdOrder?._id;
 
+    recordTest(
+      'Order Place: Returns populated referredBy doctor object',
+      typeof createdOrder?.referredBy === 'object' && createdOrder?.referredBy?.name === docName + '_Updated',
+      `ReferredBy: ${JSON.stringify(createdOrder?.referredBy)}`
+    );
+
+    // Place Order with populated object { _id, name } in referredBy (must unwrap instead of falling back to None)
+    res = await client.post('/api/placeOrder', {
+      ...orderData,
+      referredBy: { _id: doctorId.toString(), name: docName + '_Updated' },
+      referralFee: 0,
+      discount: 0
+    });
+    const orderFromObj = res.data.order;
+    recordTest(
+      'Order Place: Unwraps populated object referredBy without losing doctor',
+      res.status === 201 && String(orderFromObj?.referredBy?._id) === String(doctorId) && orderFromObj?.referredBy?.name === docName + '_Updated',
+      `Status: ${res.status}, ReferredBy: ${JSON.stringify(orderFromObj?.referredBy)}`
+    );
+    if (orderFromObj?._id) {
+      await client.delete(`/api/orders/${orderFromObj._id}`);
+    }
+
+    // Place Order with nonexistent 24-hex ObjectId must return 400 (never silently assign None)
+    res = await client.post('/api/placeOrder', {
+      ...orderData,
+      referredBy: '507f1f77bcf86cd799439011'
+    });
+    recordTest('Order Place: Nonexistent doctor ObjectId rejected -> 400', res.status === 400, `Status: ${res.status}`);
+
     // Check serialNo format DDMMYYYYxx
     const today = new Date();
     const dayStr = String(today.getDate()).padStart(2, '0');
@@ -348,6 +379,46 @@ async function runTests() {
     const docAfterEdit = await DoctorDB.findById(doctorId);
     const expectedCommissionAfterEdit = initialCommission + (500 - 100);
     recordTest('Order Edit: Doctor commission adjusted after discount update', docAfterEdit?.totalCommission === expectedCommissionAfterEdit, `Expected: ${expectedCommissionAfterEdit}, Got: ${docAfterEdit?.totalCommission}`);
+
+    // Test Edit Order: Change referredBy from doctorId to Doctor B and back
+    const docBName = 'Dr. TestB_' + Date.now();
+    const docBRes = await client.post('/api/doctor/add', {
+      name: docBName,
+      phoneNo: Math.floor(1000000000 + Math.random() * 9000000000),
+      address: 'Clinic B',
+      totalCommission: 0
+    });
+    const docB = docBRes.data?.doctor;
+    const docBId = docB?._id;
+    recordTest('Doctor B Add: Returns created doctor object', docBRes.status === 200 && !!docBId, `Status: ${docBRes.status}`);
+
+    res = await client.put(`/api/orders/${orderId}`, {
+      referredBy: docBId
+    });
+    const editedOrderDocB = res.data.order;
+    const rawOrderDocB = await Order.collection.findOne({ _id: new mongoose.Types.ObjectId(orderId) });
+    const docAAfterSwitch = await DoctorDB.findById(doctorId);
+    const docBAfterSwitch = await DoctorDB.findById(docBId);
+    recordTest(
+      'Order Edit: Changing referredBy returns populated doctor & stores true BSON ObjectId',
+      res.status === 200 &&
+        String(editedOrderDocB?.referredBy?._id) === String(docBId) &&
+        editedOrderDocB?.referredBy?.name === docBName &&
+        rawOrderDocB?.referredBy?._bsontype === 'ObjectId' &&
+        String(rawOrderDocB?.referredBy) === String(docBId),
+      `ReferredBy: ${JSON.stringify(editedOrderDocB?.referredBy)}, RawBSON: ${rawOrderDocB?.referredBy?._bsontype}`
+    );
+    recordTest(
+      'Order Edit: Changing referredBy transfers commission from Doctor A to Doctor B',
+      docAAfterSwitch?.totalCommission === initialCommission && docBAfterSwitch?.totalCommission === 400,
+      `DocA: ${docAAfterSwitch?.totalCommission}, DocB: ${docBAfterSwitch?.totalCommission}`
+    );
+
+    // Switch back to doctorId for downstream delete cascade test, then remove Doctor B
+    await client.put(`/api/orders/${orderId}`, { referredBy: doctorId.toString() });
+    if (docBId) {
+      await DoctorDB.findByIdAndDelete(docBId);
+    }
 
     // Test getPatientsByDoctorAndDate (Patients Report for Doctor)
     const startDate = new Date();
@@ -414,17 +485,93 @@ async function runTests() {
     };
 
     res = await client.post('/api/createUnbilled', unbilledData);
-    recordTest('Unbilled Create: Valid', res.status === 201 && res.data.unbilled?.serialNo?.startsWith('UB'), `Serial: ${res.data.unbilled?.serialNo}`);
+    recordTest(
+      'Unbilled Create: Valid & returns populated referredBy',
+      res.status === 201 &&
+        res.data.unbilled?.serialNo?.startsWith('UB') &&
+        res.data.unbilled?.referredBy?.name === docName + '_Updated',
+      `Serial: ${res.data.unbilled?.serialNo}, ReferredBy: ${JSON.stringify(res.data.unbilled?.referredBy)}`
+    );
     const unbilledId = res.data.unbilled?._id;
 
     res = await client.get(`/api/fetchUnbilledOrderById/${unbilledId}`);
-    recordTest('Unbilled Fetch By ID: Valid', res.status === 200 && res.data.order?._id === unbilledId, `Status: ${res.status}`);
+    recordTest(
+      'Unbilled Fetch By ID: Valid & populated referredBy',
+      res.status === 200 &&
+        res.data.order?._id === unbilledId &&
+        res.data.order?.referredBy?.name === docName + '_Updated',
+      `Status: ${res.status}`
+    );
 
     res = await client.get('/api/fetchAllUnbilledOrder');
-    recordTest('Unbilled Fetch All: Valid list', res.status === 200 && Array.isArray(res.data.orders), `Count: ${res.data?.orders?.length}`);
+    const fetchedUnbilledRow = res.data.orders?.find(u => u._id === unbilledId);
+    recordTest(
+      'Unbilled Fetch All: Valid list with populated referredBy',
+      res.status === 200 &&
+        Array.isArray(res.data.orders) &&
+        fetchedUnbilledRow?.referredBy?.name === docName + '_Updated',
+      `Count: ${res.data?.orders?.length}`
+    );
+
+    res = await client.put(`/api/unbilled/${unbilledId}`, { referredBy: 'none' });
+    recordTest(
+      'Unbilled Update: Updates referredBy to None doctor cleanly',
+      res.status === 200 && /^none$/i.test(res.data.order?.referredBy?.name || ''),
+      `Status: ${res.status}, ReferredBy: ${JSON.stringify(res.data.order?.referredBy)}`
+    );
 
     res = await client.delete(`/api/unbilled/${unbilledId}`);
     recordTest('Unbilled Delete: Valid', res.status === 200, `Status: ${res.status}`);
+
+    // ==========================================
+    // 6B. STARTUP INTEGRITY RESCUE TESTS
+    // ==========================================
+    console.log('\n--- Testing Startup Integrity Rescue Check ---');
+
+    const synthBase = {
+      name: 'Synth_Rescue',
+      age: '25',
+      gender: 'Male',
+      address: 'Test',
+      phoneNo: 9999999999,
+      category: updatedCatName,
+      subcategory: subCatName,
+      fees: 1000,
+      discount: 0,
+      finalPayment: 1000,
+      paymentMode: 'Cash',
+      referralFee: 0,
+      placedBy: 'TestRunner',
+      createdAt: new Date(),
+      updatedAt: new Date()
+    };
+    const synthStrInsert = await Order.collection.insertOne({
+      ...synthBase,
+      serialNo: 'SYNTHSTR_' + Date.now(),
+      referredBy: doctorId.toString()
+    });
+    const synthObjInsert = await Order.collection.insertOne({
+      ...synthBase,
+      serialNo: 'SYNTHOBJ_' + Date.now(),
+      referredBy: { _id: doctorId.toString(), name: 'StaleEmbeddedName' }
+    });
+
+    await runStartupIntegrityCheck();
+
+    const rescuedStr = await Order.collection.findOne({ _id: synthStrInsert.insertedId });
+    const rescuedObj = await Order.collection.findOne({ _id: synthObjInsert.insertedId });
+    recordTest(
+      'Startup Check: Rescues string & embedded-object referredBy to true ObjectId without overwriting with None',
+      rescuedStr?.referredBy?._bsontype === 'ObjectId' &&
+        String(rescuedStr.referredBy) === String(doctorId) &&
+        rescuedObj?.referredBy?._bsontype === 'ObjectId' &&
+        String(rescuedObj.referredBy) === String(doctorId),
+      `Str: ${rescuedStr?.referredBy}, Obj: ${rescuedObj?.referredBy}`
+    );
+
+    await Order.collection.deleteMany({
+      _id: { $in: [synthStrInsert.insertedId, synthObjInsert.insertedId] }
+    });
 
     // ==========================================
     // 7. CLEANUP & DELETE CASCADE LOGICS

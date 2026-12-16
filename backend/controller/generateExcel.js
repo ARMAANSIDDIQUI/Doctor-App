@@ -13,9 +13,10 @@ const generateExcelReport = async () => {
 
     orders.forEach((order) => {
       // Exclude orders with invalid or missing referredBy field
-      if (!order.referredBy || order.referredBy === 0) return;
+      const refId = String(order.referredBy?._id || order.referredBy || "");
+      if (!refId || refId === "0") return;
 
-      const doctor = doctors.find((doc) => doc._id.toString() === order.referredBy);
+      const doctor = doctors.find((doc) => String(doc._id) === refId);
 
       if (!doctor) return; // Skip if doctor not found
 

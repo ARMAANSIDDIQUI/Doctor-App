@@ -28,8 +28,8 @@ const UnbilledSchema = new mongoose.Schema(
             required: true,
         },
         referredBy: {
-            type: mongoose.Schema.Types.Mixed,
-            ref: "doctors",
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Doctor",
             required: true
         },
         category: {
