@@ -6,7 +6,9 @@ const axios = require('axios');
 
 // Import app
 const app = require('./index');
-const { runStartupIntegrityCheck, ensureStartupIntegrityCheck } = require('./startupCheck');
+const { runStartupIntegrityCheck, ensureStartupIntegrityCheck, syncDailyCounters } = require('./startupCheck');
+const { reassignDailySerialNumbers, getMaxSerialSeqForDate } = require('./controller/order');
+const { getISTDateParts } = require('./utils/istDate');
 
 // Models
 const Admin = require('./Model/Admin');
@@ -328,11 +330,8 @@ async function runTests() {
     });
     recordTest('Order Place: Nonexistent doctor ObjectId rejected -> 400', res.status === 400, `Status: ${res.status}`);
 
-    // Check serialNo format DDMMYYYYxx
-    const today = new Date();
-    const dayStr = String(today.getDate()).padStart(2, '0');
-    const monthStr = String(today.getMonth() + 1).padStart(2, '0');
-    const expectedPrefix = `${dayStr}${monthStr}${today.getFullYear()}`;
+    // Check serialNo format DDMMYYYYxx (IST)
+    const expectedPrefix = getISTDateParts(new Date()).ddMMyyyy;
     recordTest('Order Place: Serial number format check', createdOrder?.serialNo?.startsWith(expectedPrefix), `SerialNo: ${createdOrder?.serialNo}`);
 
     // Check Doctor Commission was updated: initial + (500 - 200) = initial + 300
@@ -545,6 +544,86 @@ async function runTests() {
     await Order.deleteMany({ _id: { $in: [s1._id, s2._id, s3._id] } });
 
     // ==========================================
+    // 5C. SERIAL NUMBER SELF-HEALING & COUNTER SYNC TESTS
+    // ==========================================
+    console.log('\n--- Testing Serial Number Self-Healing & Counter Sync ---');
+
+    // 1. Stale inflated Counter must NOT cause PlaceOrder to skip serial numbers
+    const beforeMaxSeq = await getMaxSerialSeqForDate(expectedPrefix);
+    await Counter.findOneAndUpdate(
+      { date: expectedPrefix },
+      { $inc: { count: 5 } },
+      { upsert: true }
+    );
+    const staleRes = await client.post('/api/placeOrder', {
+      ...orderData,
+      referredBy: 'none',
+      referralFee: 0,
+      discount: 0,
+    });
+    const staleOrder = staleRes.data?.order;
+    const expectedStaleSerial = `${expectedPrefix}${String(beforeMaxSeq + 1).padStart(2, '0')}`;
+    recordTest(
+      'Serial Self-Heal: Stale inflated Counter ignored; PlaceOrder uses actual maxSeq + 1',
+      staleRes.status === 201 && staleOrder?.serialNo === expectedStaleSerial,
+      `Expected: ${expectedStaleSerial}, Got: ${staleOrder?.serialNo}`
+    );
+    if (staleOrder?._id) {
+      await client.delete(`/api/orders/${staleOrder._id}`);
+    }
+
+    // 2. syncDailyCounters() resets stale counters for synthetic date with 0 orders
+    await Counter.findOneAndUpdate(
+      { date: '31122099' },
+      { $set: { count: 7 } },
+      { upsert: true }
+    );
+    await syncDailyCounters();
+    const healedSyntheticCounter = await Counter.findOne({ date: '31122099' }).lean();
+    recordTest(
+      'Counter Sync: Resets stale Counter with 0 orders back to 0',
+      healedSyntheticCounter?.count === 0,
+      `Count: ${healedSyntheticCounter?.count}`
+    );
+    await Counter.deleteOne({ date: '31122099' });
+
+    // 3. reassignDailySerialNumbers() fixes gaps starting from 01 without altering updatedAt
+    const fixedUpdatedAt = new Date('2026-12-01T10:15:00.000Z');
+    const r1 = await Order.collection.insertOne({
+      ...orderData,
+      referredBy: doctorId,
+      referralFee: 0,
+      discount: 0,
+      serialNo: '3012209903',
+      createdAt: new Date('2026-12-01T09:00:00.000Z'),
+      updatedAt: fixedUpdatedAt,
+    });
+    const r2 = await Order.collection.insertOne({
+      ...orderData,
+      referredBy: doctorId,
+      referralFee: 0,
+      discount: 0,
+      serialNo: '3012209905',
+      createdAt: new Date('2026-12-01T09:30:00.000Z'),
+      updatedAt: fixedUpdatedAt,
+    });
+    await reassignDailySerialNumbers('30122099');
+    const r1After = await Order.collection.findOne({ _id: r1.insertedId });
+    const r2After = await Order.collection.findOne({ _id: r2.insertedId });
+    const rCounterAfter = await Counter.findOne({ date: '30122099' }).lean();
+    recordTest(
+      'Serial Heal: Renumbers gaps to 01..02, syncs Counter to 2, and preserves updatedAt',
+      r1After?.serialNo === '3012209901' &&
+        r2After?.serialNo === '3012209902' &&
+        rCounterAfter?.count === 2 &&
+        new Date(r1After?.updatedAt).getTime() === fixedUpdatedAt.getTime() &&
+        new Date(r2After?.updatedAt).getTime() === fixedUpdatedAt.getTime(),
+      `r1=${r1After?.serialNo}, r2=${r2After?.serialNo}, counter=${rCounterAfter?.count}`
+    );
+    await Order.collection.deleteMany({ _id: { $in: [r1.insertedId, r2.insertedId] } });
+    await Counter.deleteOne({ date: '30122099' });
+
+    // ==========================================
     // 5B. REFER COUNT MATRIX API TESTS
     // ==========================================
     console.log('\n--- Testing Refer Count Matrix API ---');
@@ -747,6 +826,9 @@ async function runTests() {
   } catch (error) {
     console.error('CRITICAL UNHANDLED ERROR IN TEST SUITE:', error);
   } finally {
+    await syncDailyCounters().catch((err) => {
+      console.error('Error syncing daily counters during test cleanup:', err);
+    });
     console.log('\n==========================================');
     console.log(`TEST RESULTS: ${testResults.passed} PASSED, ${testResults.failed} FAILED`);
     console.log('==========================================');

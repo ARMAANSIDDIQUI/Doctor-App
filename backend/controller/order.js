@@ -37,8 +37,32 @@ const withDateLock = (dateKey, taskFn) => {
 const parseDateBoundary = parseISTDateBoundary;
 
 /**
+ * Computes the actual highest sequence suffix for existing orders of a given DDMMYYYY date prefix.
+ */
+const getMaxSerialSeqForDate = async (datePrefix) => {
+    if (!datePrefix || !/^\d{8}$/.test(datePrefix)) {
+        return 0;
+    }
+
+    const docs = await Order.collection
+        .find({ serialNo: new RegExp(`^${datePrefix}\\d+$`) })
+        .project({ serialNo: 1 })
+        .toArray();
+
+    let maxSeq = 0;
+    for (const doc of docs) {
+        const seq = parseInt(String(doc.serialNo).slice(8), 10);
+        if (Number.isInteger(seq) && seq > maxSeq) {
+            maxSeq = seq;
+        }
+    }
+    return maxSeq;
+};
+
+/**
  * Reassigns sequential daily serial numbers (DDMMYYYY01, 02, ...) for all remaining
  * orders of a given DDMMYYYY date prefix and syncs the daily Counter document.
+ * Uses native collection bulkWrite so `updatedAt` (Time of Edit) is not altered on untouched orders.
  */
 const reassignDailySerialNumbers = async (datePrefix) => {
     if (!datePrefix || !/^\d{8}$/.test(datePrefix)) {
@@ -76,7 +100,7 @@ const reassignDailySerialNumbers = async (datePrefix) => {
     }
 
     if (updates.length > 0) {
-        // Two-phase bulkWrite avoids unique index collisions when shifting numbers downward
+        // Two-phase native bulkWrite avoids unique index collisions and preserves updatedAt
         const tempOps = updates.map((item) => ({
             updateOne: {
                 filter: { _id: item._id },
@@ -90,8 +114,8 @@ const reassignDailySerialNumbers = async (datePrefix) => {
             },
         }));
 
-        await Order.bulkWrite(tempOps, { ordered: true });
-        await Order.bulkWrite(finalOps, { ordered: true });
+        await Order.collection.bulkWrite(tempOps, { ordered: true });
+        await Order.collection.bulkWrite(finalOps, { ordered: true });
     }
 
     await Counter.findOneAndUpdate(
@@ -123,48 +147,65 @@ const PlaceOrder = async (req, res) => {
         }
         const referredByDoctorId = resolved.doctorId;
 
-        // --- STEP 2 & STEP 4: GENERATE SERIAL NUMBER ATOMICALLY (IST) & SAVE ORDER ---
+        // --- STEP 2 & STEP 4: GENERATE SELF-HEALING SERIAL NUMBER (IST) & SAVE ORDER ---
         const todayString = getISTDateParts(new Date()).ddMMyyyy;
+        const MAX_SERIAL_RETRIES = 5;
 
         const savedOrder = await withDateLock(todayString, async () => {
-            const counter = await Counter.findOneAndUpdate(
-                { date: todayString },
-                { $inc: { count: 1 } },
-                { upsert: true, new: true, setDefaultsOnInsert: true }
-            );
+            for (let attempt = 0; attempt < MAX_SERIAL_RETRIES; attempt++) {
+                const actualMaxSeq = await getMaxSerialSeqForDate(todayString);
+                const nextSeq = actualMaxSeq + 1;
+                const serialNo = `${todayString}${String(nextSeq).padStart(2, '0')}`;
 
-            const serialNo = `${todayString}${String(counter.count).padStart(2, '0')}`;
-
-            const newOrder = new Order({
-                serialNo,
-                name,
-                age,
-                gender,
-                address,
-                phoneNo,
-                referredBy: referredByDoctorId,
-                category,
-                subcategory,
-                fees,
-                discount,
-                finalPayment,
-                paymentMode,
-                referralFee,
-                placedBy,
-                online,
-                cash,
-            });
-
-            try {
-                return await newOrder.save();
-            } catch (saveError) {
-                await Counter.findOneAndUpdate(
-                    { date: todayString, count: { $gt: 0 } },
-                    { $inc: { count: -1 } }
-                ).catch((rollbackError) => {
-                    console.error('Error rolling back daily counter:', rollbackError);
+                const newOrder = new Order({
+                    serialNo,
+                    name,
+                    age,
+                    gender,
+                    address,
+                    phoneNo,
+                    referredBy: referredByDoctorId,
+                    category,
+                    subcategory,
+                    fees,
+                    discount,
+                    finalPayment,
+                    paymentMode,
+                    referralFee,
+                    placedBy,
+                    online,
+                    cash,
                 });
-                throw saveError;
+
+                try {
+                    const created = await newOrder.save();
+                    await Counter.findOneAndUpdate(
+                        { date: todayString },
+                        { $set: { count: nextSeq } },
+                        { upsert: true, new: true }
+                    );
+                    return created;
+                } catch (saveError) {
+                    const isDuplicateSerial =
+                        saveError?.code === 11000 &&
+                        String(saveError?.message || '').includes('serialNo');
+
+                    if (isDuplicateSerial && attempt < MAX_SERIAL_RETRIES - 1) {
+                        continue;
+                    }
+
+                    const syncedMax = await getMaxSerialSeqForDate(todayString).catch(() => null);
+                    if (syncedMax !== null) {
+                        await Counter.findOneAndUpdate(
+                            { date: todayString },
+                            { $set: { count: syncedMax } },
+                            { upsert: true }
+                        ).catch((syncError) => {
+                            console.error('Error syncing daily counter after failure:', syncError);
+                        });
+                    }
+                    throw saveError;
+                }
             }
         });
 
@@ -921,6 +962,7 @@ module.exports = {
     getTotalOrdersCount,
     getOrdersWithFilters,
     getReferCountMatrix,
+    getMaxSerialSeqForDate,
     reassignDailySerialNumbers,
     parseDateBoundary,
 };

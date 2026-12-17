@@ -2,6 +2,8 @@ const mongoose = require("mongoose");
 const DoctorDB = require("./Model/Doctor");
 const Order = require("./Model/Order");
 const Unbilled = require("./Model/Unbilled");
+const Counter = require("./Model/Counter");
+const { getISTDateParts } = require("./utils/istDate");
 const {
   OBJECT_ID_HEX_REGEX,
   extractRawDoctorId,
@@ -134,6 +136,86 @@ async function repairCollection(collection, label, { noneDoctorId, validIdMap, u
 }
 
 /**
+ * Syncs all daily Counter documents with the actual highest serial sequence in Orders
+ * so stale/inflated counters can never cause orders to start above 01 or skip numbers.
+ */
+async function syncDailyCounters() {
+  const orderAgg = await Order.collection
+    .aggregate([
+      { $match: { serialNo: /^\d{9,}$/ } },
+      {
+        $project: {
+          datePrefix: { $substrCP: ["$serialNo", 0, 8] },
+          seq: {
+            $convert: {
+              input: {
+                $substrCP: [
+                  "$serialNo",
+                  8,
+                  { $subtract: [{ $strLenCP: "$serialNo" }, 8] },
+                ],
+              },
+              to: "int",
+              onError: 0,
+              onNull: 0,
+            },
+          },
+        },
+      },
+      {
+        $group: {
+          _id: "$datePrefix",
+          maxSeq: { $max: "$seq" },
+        },
+      },
+    ])
+    .toArray();
+
+  const maxSeqByDate = new Map(orderAgg.map((r) => [r._id, r.maxSeq || 0]));
+  const counters = await Counter.find({}).lean();
+  const seenDates = new Set();
+  const ops = [];
+
+  for (const c of counters) {
+    seenDates.add(c.date);
+    const expectedMax = maxSeqByDate.get(c.date) || 0;
+    if (c.count !== expectedMax) {
+      ops.push({
+        updateOne: {
+          filter: { _id: c._id },
+          update: { $set: { count: expectedMax } },
+        },
+      });
+    }
+  }
+
+  const todayPrefix = getISTDateParts(new Date()).ddMMyyyy;
+  if (!seenDates.has(todayPrefix) && maxSeqByDate.has(todayPrefix)) {
+    ops.push({
+      updateOne: {
+        filter: { date: todayPrefix },
+        update: { $set: { count: maxSeqByDate.get(todayPrefix) } },
+        upsert: true,
+      },
+    });
+  }
+
+  let staleCountersFixed = 0;
+  if (ops.length > 0) {
+    const res = await Counter.bulkWrite(ops, { ordered: false });
+    staleCountersFixed = (res.modifiedCount || 0) + (res.upsertedCount || 0);
+    console.log(`✅ Synced ${staleCountersFixed} stale daily serial Counters with Orders.`);
+  } else {
+    console.log("✅ All daily serial Counters are in sync with Orders.");
+  }
+
+  return {
+    totalCountersChecked: counters.length,
+    staleCountersFixed,
+  };
+}
+
+/**
  * Startup & Auto-Run Database Integrity & Rescue Check:
  * 1. Finds or creates the canonical 'None' placeholder doctor and merges any duplicate 'None' docs.
  * 2. Rescues recoverable `referredBy` references (embedded objects, string ObjectIds, unique names).
@@ -235,12 +317,16 @@ async function runStartupIntegrityCheck() {
       uniqueNameMap,
     });
 
+    // 4. Sync daily serial Counters with actual Orders
+    const counterStats = await syncDailyCounters();
+
     console.log("✅ Database Integrity & Auto-Repair Check completed successfully.");
     return {
       noneDoctorId,
       duplicateNoneMerged,
       orders: orderStats,
       unbilled: unbilledStats,
+      counters: counterStats,
     };
   } catch (error) {
     console.error("❌ Error during Database Integrity Check:", error);
@@ -301,4 +387,4 @@ if (require.main === module) {
   })();
 }
 
-module.exports = { runStartupIntegrityCheck, ensureStartupIntegrityCheck };
+module.exports = { runStartupIntegrityCheck, ensureStartupIntegrityCheck, syncDailyCounters };
